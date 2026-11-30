@@ -153,7 +153,7 @@ If either variable is missing or empty, the Google OAuth flow is completely disa
 | Scope | `email,profile` |
 | Prompt | `select_account` (always shows account picker) |
 | Access type | `online` (no refresh tokens) |
-| Allowed request methods | GET and POST |
+| Allowed request methods | POST only, with the CSRF token (thecore_auth_commons 3.8.3+; Devise's button does this) |
 
 ---
 
@@ -192,7 +192,7 @@ If any of the three is missing or empty, the Entra ID flow is completely disable
 |---|---|
 | Scope | `openid profile email User.Read` |
 | Response type | `code` |
-| Allowed request methods | GET and POST |
+| Allowed request methods | POST only, with the CSRF token (thecore_auth_commons 3.8.3+; Devise's button does this) |
 
 ---
 
