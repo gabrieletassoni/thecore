@@ -8,6 +8,10 @@ The scaffolding/convention framework for Rails apps built on thecore: a host app
 The single set of rules every ATOM's test suite and CI follow: tests run against its Dummy app on the same database and service versions as the host apps, and CI runs functional, lint and security checks at the agreed moments. Applies both to existing ATOMs and to every ATOM the generators scaffold.
 _Avoid_: testing guidelines, test policy, CI template
 
+**Behaviour inventory**:
+The single per-ATOM list of its observable behaviours at its public seams, each with its risk class and whether a test in the Dummy app covers it; it is both the confirmed functional description tests are derived from and the backlog of missing tests.
+_Avoid_: risk audit, test plan, functional spec
+
 **Default module**:
 A gem-owned module carrying an `ApplicationRecord.subclass`'s default behavior (e.g. default `Api::` serialization shape, default `RailsAdmin::` navigation config), generically `include`d into every subclass at boot rather than requiring a per-model generated concern file. Only models needing genuine customization get a hand-maintained concern on top. See ADR 0001.
 _Avoid_: base concern, shared concern, ApplicationRecord mixin
