@@ -1,0 +1,42 @@
+# ATOM CI line: shared CI jobs, service versions and lint base from one `thecore` branch per major
+
+About 14 ATOMs, split between public GitHub (GitHub Actions) and private Bancolini GitLab CE (GitLab CI), each carried literal copies of the CI jobs, the service images (`postgres:15-bookworm`, `redis:7-bookworm`) and, soon, the lint config. A bump meant editing every repo, the generator and the host app by hand, and "dual CI must be equivalent" (ADR 0006) was only as good as everyone remembering. Decided in the wayfinder ticket [Single source of truth for ATOM CI definitions and service versions](https://github.com/gabrieletassoni/thecore/issues/27) (map #23).
+
+**Decision**: each thecore major has one **ATOM CI line**, the branch `atom-ci/v<major>` of `gabrieletassoni/thecore` (`atom-ci/v3` serves the ATOMs on `release/3`, `atom-ci/v4` those on `release/4`). It is the only home, for that line, of:
+
+- `.github/workflows/atom-*.yml`: reusable workflows (GitHub requires them in `.github/workflows/`);
+- `ci/gitlab/*.yml`: the equivalent GitLab job templates;
+- `ci/versions.yml`: postgres and redis images, the Ruby version, the GitLab job image (`vscode-devcontainers-thecore:<major>`), exact `rubocop` / `rubocop-rails` versions, written in GitLab `variables:` syntax;
+- `ci/rubocop.yml`: the shared rubocop base (host app cops, see #30).
+
+Job definitions can't be shared across the two platforms, so they are centralised **once per platform**; only the versions file serves both. `master` doesn't carry these files.
+
+Consumers:
+
+- **ATOMs** keep only thin callers: `gempush.yml` with `jobs.<x>.uses: gabrieletassoni/thecore/.github/workflows/atom-*.yml@atom-ci/v<major>`, `.gitlab-ci.yml` with `include: remote:` of `raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v<major>/ci/gitlab/...`, each passing per-ATOM inputs (Redis, brakeman on/off). The GitHub workflow checks out `thecore` at the same ref and turns `versions.yml` into job outputs feeding `services:`.
+- **`thecore:atom`** renders only those thin callers, at the line matching its own major; never a full copy of the jobs.
+- **Lint**: every ATOM **and** every host app inherits `ci/rubocop.yml` by `inherit_from:` its raw URL (rubocop's downloaded `.rubocop-https---*.yml` cache is gitignored). CI lint installs the rubocop versions pinned in `versions.yml`, so a rubocop release can't turn the fleet red with no code change; a developer's local rubocop may differ, CI is the reference.
+- **Host apps** (`.gitlab-ci.yml`) `include: remote:` `ci/versions.yml` instead of writing the images.
+- **`thecore_devcontainer/docker/docker-compose.yml`** keeps literal images (local `docker compose` needs them); a job in the devcontainer's CI fails when they drift from `versions.yml`.
+
+Rules:
+
+- **References are by branch**, so a change reaches every ATOM on its next run. A GitHub ruleset forbids force-push and deletion on `atom-ci/*`.
+- **Within a line the caller interface only grows**: new inputs always have a default that keeps the old behaviour; inputs are never removed or renamed. Version bumps in `versions.yml` are not interface changes. Anything breaking waits for the next major's line.
+- **Changing a line**: on a work branch (`atom-ci/v3-wip-<topic>`); one canary ATOM per platform points its caller there and goes green (e.g. `thecore_settings` on GitHub, `thecore-spot-overrides` on GitLab); then merge. `thecore`'s own CI runs `actionlint` on the workflows; the GitLab canary is the GitLab check (the Bancolini lint API isn't reachable from GitHub without a token).
+
+## Considered options
+
+- **Versions only, jobs copied per ATOM**: removes the image literals but leaves dual-CI equivalence and the scanner rules (#26) in ~14 repos.
+- **Copies plus a drift check**: drift is detected, not prevented, and each bump is ~15 commits.
+- **Tag/SHA refs (+ `include:integrity`)**: each change becomes a reviewed bump in every ATOM, which defeats "change it once"; automating it needs a self-hosted Renovate on Bancolini. Canary ATOMs plus push/PR CI and the nightly catch a bad change within a day instead.
+- **One line for every major (`atom-ci/v1`)**: the lines really differ (release/4 may drop Redis for Solid, the job image is tagged per major, Rails/Ruby targets move), and a breaking change would have no clean place to go.
+- **Mirror `ci/` into a Bancolini project and `include:project` it**: removes GitLab's run-time dependency on GitHub, but needs a Bancolini write token stored on GitHub and a sync job, and trusts the same branch anyway.
+- **`inherit_gem:` for the rubocop base**: needs a gem (new, or a dev dependency on `thecore_generators`) and a release for every cop change.
+
+## Consequences
+
+- **Trust**: whoever can push `atom-ci/v<major>` changes jobs that run on Bancolini GitLab with its gem-server credentials in scope. The ruleset and the owner's GitHub account are the boundary.
+- **Availability**: GitLab resolves `include: remote:` when creating the pipeline; if GitHub is unreachable, no SPOT (or host) pipeline is created, nightlies included. Verified on CE 19.5.6 in [Check whether Bancolini GitLab can include CI files from GitHub](https://github.com/gabrieletassoni/thecore/issues/31): no outbound allowlist is enforced; if "deny all requests except allowed" is ever turned on, `raw.githubusercontent.com` must be allowlisted.
+- Only public files can be included (no credentials are sent), which holds because `thecore` is public.
+- An image or rubocop bump is one edit to `versions.yml`; no Renovate is needed for it.
