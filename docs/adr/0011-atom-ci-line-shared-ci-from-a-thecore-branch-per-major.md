@@ -13,7 +13,7 @@ Job definitions can't be shared across the two platforms, so they are centralise
 
 Consumers:
 
-- **ATOMs** keep only thin callers: `gempush.yml` with `jobs.<x>.uses: gabrieletassoni/thecore/.github/workflows/atom-*.yml@atom-ci/v<major>`, `.gitlab-ci.yml` with `include: remote:` of `raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v<major>/ci/gitlab/...`, each passing per-ATOM inputs (Redis, brakeman on/off). The GitHub workflow checks out `thecore` at the same ref and turns `versions.yml` into job outputs feeding `services:`.
+- **ATOMs** keep only thin callers: `gempush.yml` with `jobs.<x>.uses: gabrieletassoni/thecore/.github/workflows/atom-*.yml@atom-ci/v<major>`, `.gitlab-ci.yml` with `include: remote:` of `raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v<major>/ci/gitlab/...`, each passing only what can't be derived (the publish target). The central jobs decide the rest at run time: Redis always runs as a service, brakeman runs only where `app/` exists (ADR 0012). The GitHub workflow checks out `thecore` at the same ref and turns `versions.yml` into job outputs feeding `services:`.
 - **`thecore:atom`** renders only those thin callers, at the line matching its own major; never a full copy of the jobs.
 - **Lint**: every ATOM **and** every host app inherits `ci/rubocop.yml` by `inherit_from:` its raw URL (rubocop's downloaded `.rubocop-https---*.yml` cache is gitignored). CI lint installs the rubocop versions pinned in `versions.yml`, so a rubocop release can't turn the fleet red with no code change; a developer's local rubocop may differ, CI is the reference.
 - **Host apps** (`.gitlab-ci.yml`) `include: remote:` `ci/versions.yml` instead of writing the images.
