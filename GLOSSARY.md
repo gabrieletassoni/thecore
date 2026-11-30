@@ -4,6 +4,10 @@ The scaffolding/convention framework for Rails apps built on thecore: a host app
 
 ## Language
 
+**ATOM CI line**:
+The single source, per Thecore major (`atom-ci/v3` for release/3), of everything ATOMs share in CI: the job definitions for each platform, the service and tool versions, and the lint base. ATOMs and host apps consume it by reference and never copy it. See ADR 0011.
+_Avoid_: CI template, shared pipeline, CI repo
+
 **ATOM test standard**:
 The single set of rules every ATOM's test suite and CI follow: tests run against its Dummy app on the same database and service versions as the host apps, and CI runs functional, lint and security checks at the agreed moments. Applies both to existing ATOMs and to every ATOM the generators scaffold.
 _Avoid_: testing guidelines, test policy, CI template
