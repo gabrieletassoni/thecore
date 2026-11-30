@@ -13,7 +13,7 @@ ADR 0006 ported `createATOM.js` faithfully. As a result, every new ATOM defaulte
 - **CI comes from the ATOM CI line (ADR 0011).** The generator renders only the thin callers (`gempush.yml`, `.gitlab-ci.yml`), wired for push/PR, release and the nightly. The nightly is a `schedule:` trigger on GitHub; on GitLab it is a pipeline schedule created outside the file. The only caller input is the publish target (`--gem-host`). **Nothing is derived into the caller**: the central jobs always start a Redis service, so the "Redis-backed tests fail, never skip" rule holds even if an ATOM later adds `thecore_backend_commons`, and they run brakeman only where `app/` exists.
 - **Lint files** are written too: `.rubocop.yml` inheriting the ATOM CI line's base URL, `.rubocop` with `--ignore-parent-exclusion`, and the `.gitignore` entry for rubocop's downloaded cache. `brakeman.ignore` and `.bundler-audit.yml` are not written until a finding needs one.
 - **The VS Code extension's Create ATOM command** offers a multi-select of the Thecore ATOMs the host app bundles (the base `thecore_*` / `model_driven_api` gems and the gems under `vendor/submodules/`), with nothing preselected, and passes the selection as `--with`.
-- The **Behaviour inventory** file joins the generated set once its format is settled (wayfinder ticket #32).
+- **Behaviour inventory**: the generator writes an empty `docs/BEHAVIOUR_INVENTORY.md` with its header (ADR 0013).
 
 ## Considered options
 
