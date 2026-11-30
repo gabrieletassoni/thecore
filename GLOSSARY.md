@@ -36,6 +36,10 @@ _Avoid_: workspace context (that's the extension's own internal term), invocatio
 The migration generator's detection of a `references` column and automatic authoring of the inverse `has_many`/`has_one` on the target model, written into that model's per-target-model concern rather than editing the target model file directly. Rails' own migration generator only ever wires the owning (`belongs_to`) side; this fills the other half. See ADR 0003.
 _Avoid_: reverse association, back-reference, auto-association
 
+**Optional integration**:
+Behaviour of an ATOM that runs only when a gem, ATOM or host class outside its dependency closure is loaded. The ATOM test standard admits it only as an extension point the other side fills, or as a host contract. See ADR 0014.
+_Avoid_: soft dependency, plugin hook, conditional feature
+
 **thecore_generators**:
 The dedicated gem hosting all of thecore's Rails-native scaffolding: the generator hook for Model/Migration, the inverse-association wiring, the `thecore:check_practices` rake task (JSON output, `--fix` flag — see ADR 0004), and the Root/Member Action generators. The ATOM generator, the application-creation template (invoked via `rails new -m`, not a generator), and Collection Action support remain a later, unscoped phase. See ADR 0002 and ADR 0004.
 _Avoid_: thecore generator, scaffolding gem
