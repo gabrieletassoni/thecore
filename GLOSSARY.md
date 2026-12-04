@@ -9,7 +9,7 @@ The single source, per Thecore major (`atom-ci/v3` for release/3), of everything
 _Avoid_: CI template, shared pipeline, CI repo
 
 **ATOM test standard**:
-The single set of rules every ATOM's test suite and CI follow: tests run against its Dummy app on the same database and service versions as the host apps, and CI runs functional, lint and security checks at the agreed moments. Applies both to existing ATOMs and to every ATOM the generators scaffold.
+The single set of rules every ATOM's test suite and CI follow: tests run against its Dummy app on the same database and service versions as the host apps, and CI runs functional, lint, security and licence checks at the agreed moments. Applies both to existing ATOMs and to every ATOM the generators scaffold.
 _Avoid_: testing guidelines, test policy, CI template
 
 **Behaviour inventory**:
@@ -35,6 +35,18 @@ _Avoid_: workspace context (that's the extension's own internal term), invocatio
 **Inverse-association wiring**:
 The migration generator's detection of a `references` column and automatic authoring of the inverse `has_many`/`has_one` on the target model, written into that model's per-target-model concern rather than editing the target model file directly. Rails' own migration generator only ever wires the owning (`belongs_to`) side; this fills the other half. See ADR 0003.
 _Avoid_: reverse association, back-reference, auto-association
+
+**Licence clarification**:
+A recorded correction stating which recognised licence a dependency actually grants when its own declaration is missing or uses a non-standard name, backed by a link to the upstream licence text. It corrects a fact and waives nothing. See ADR 0015.
+_Avoid_: licence override, licence mapping, whitelist entry
+
+**Licence exception**:
+A repository's explicit admission of one dependency whose licence the Licence policy does not allow, always with a note saying why and how it will be removed. Strong copyleft is never excepted. See ADR 0015.
+_Avoid_: licence waiver, ignore entry, approval
+
+**Licence policy**:
+The rule that every runtime dependency of an ATOM, host app or frontend carries a permissive licence, including first-party code under its own declared licence, so an undeclared licence fails. Dependencies used only in development or tests and OS packages in images are inventoried but not held to it. See ADR 0015.
+_Avoid_: licence compliance, licence scan, OSS policy
 
 **Optional integration**:
 Behaviour of an ATOM that runs only when a gem, ATOM or host class outside its dependency closure is loaded. The ATOM test standard admits it only as an extension point the other side fills, or as a host contract. See ADR 0014.
