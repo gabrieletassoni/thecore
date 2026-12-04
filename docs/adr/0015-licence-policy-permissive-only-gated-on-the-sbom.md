@@ -37,3 +37,7 @@ Every dependency we ship must carry a permissive licence. The driver is the EU C
 - An ATOM whose closure still has an unresolved offender can't gate until it is resolved.
 - The redis image (RSALv2/SSPL from 7.4) is inventoried but not gated. Moving off it belongs to release/4.
 - New terms in `GLOSSARY.md`: **Licence policy**, **Licence clarification**, **Licence exception**.
+
+## Amendment (2026-12-04): Sidekiq leaves release/3
+
+ADR 0017 moves release/3 to Solid Queue in one step. The Sidekiq exception's remediation is now the 3.x release of `thecore_background_jobs` that drops Sidekiq ([thecore_background_jobs#5](https://github.com/gabrieletassoni/thecore_background_jobs/issues/5)), not release/4, and the exception is removed from each repo with it. The redis image leaves the SBOM when Redis leaves, the second stage of ADR 0017, also on release/3.
