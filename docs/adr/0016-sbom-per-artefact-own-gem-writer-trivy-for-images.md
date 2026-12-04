@@ -1,0 +1,64 @@
+# SBOM per artefact: our own writer for gems, Trivy for images, an installation SBOM that links them
+
+The EU Cyber Resilience Act (Reg. 2024/2847) requires a machine-readable SBOM from 2027-12-11. The licence gate of ADR 0015 is a checker that reads a CycloneDX SBOM, so that SBOM must exist at every CI moment where the gate runs. It must carry licences, keep a licence array as separate entries, and tell runtime gems from development/test gems and OS packages. The research ticket [SBOM and licence scanners that work on ATOMs, host apps and images in CI](https://github.com/gabrieletassoni/thecore/issues/37) found that no off-the-shelf tool does all of this for a gem bundle:
+
+- Trivy and Syft give the dependency graph from `Gemfile.lock` with no licences, or the licences from the installed gemspecs with no graph;
+- neither one marks a gem as development or test only;
+- cyclonedx-ruby writes CycloneDX 1.1 XML, keeps only the first licence, and drops gems it can't find on rubygems.org.
+
+Decided in the wayfinder ticket [SBOM generation and maintenance for ATOMs, host apps and installations](https://github.com/gabrieletassoni/thecore/issues/39) (map #23).
+
+**Decision**:
+
+- **Which artefact gets which SBOM.**
+
+  | Artefact | Generated | Published |
+  |---|---|---|
+  | ATOM | gem SBOM at every CI moment (push/PR, release, nightly) | at release |
+  | Host app | gem SBOM at every CI moment | at image release, with the image SBOM |
+  | Frontend | npm SBOM at every CI moment | at image release, with the image SBOM |
+  | Installation | Installation SBOM | at every installer release |
+
+- **Gem SBOM: our own writer.** A small Ruby script with its own tests lives on the ATOM CI line (`atom-ci/v<major>`, ADR 0011), next to the licence checker. It runs after `bundle install` and reads Bundler directly. From there it takes the dependency graph, the groups, the licence arrays of the installed gemspecs and the sha256 of each gem from the lock's `CHECKSUMS`. For an ATOM, whose lock CI resolves, CI turns lockfile checksums on. It needs no network.
+- **Image SBOMs and the frontend npm SBOM: Trivy**, pinned by digest in `ci/versions.yml`. This covers host, frontend and third-party images. Trivy misses software built outside the package manager (`redis-server` in `redis:7.4`, Go binaries in `nginx-proxy`). That gap is accepted, because image packages are never gated (ADR 0015). Syft would find them, but it would bring a second tool and a third-party SBOM into Trivy's vulnerability re-scan.
+- **Format**: CycloneDX **JSON 1.7**, the version the pinned Trivy writes; our writer matches it.
+  - Each entry of a licence array is a separate `licenses[]` item, and an SPDX expression stays an `expression`.
+  - Scope: runtime dependencies are `required`, development and test ones are `excluded`.
+  - The package type in the purl tells gems and npm packages (`pkg:gem`, `pkg:npm`) from OS packages (`pkg:deb`).
+
+  The licence checker reads exactly these fields.
+- **Minimum elements** (NTIA 2021, CISA 2026). Every SBOM has:
+  - `metadata.timestamp`;
+  - `metadata.tools` (name and version);
+  - `metadata.lifecycles` = `build`;
+  - `metadata.component`: the artefact itself, with its version and licence;
+  - the supplier: Gabriele Tassoni for thecore_*, Bancolini for SPOT ATOMs, host apps and frontends;
+  - a sha256 per gem, the digest of each image, and the dependency graph.
+
+  Private gems are not a special case: they declare their licence (ADR 0015) and their supplier. A field that is really unknown is left out, never filled with a guess.
+- **Installation SBOM.** Each installer release produces one CycloneDX file. Every image, first-party or third-party, is a `container` component with its digest and a `bom-link` to that image's own stored SBOM. The image SBOMs are linked, not merged. The installer's CI generates the SBOMs of third-party images (postgres, redis, nginx-proxy) itself.
+- **Storage and retention.**
+  - thecore_* ATOMs: an asset on the GitHub release that `gempush.yml` already creates.
+  - SPOT ATOMs, host apps, frontends and installers: the GitLab Generic package registry, under `sbom/<version>/`, linked from the release or tag.
+  - Every SBOM has a `.sha256` file next to it. SBOMs are kept forever, never expired.
+  - Nothing is attached to the image as an OCI artefact.
+- **No SBOM blocks publishing.** This applies to ATOMs and images alike. A missing SBOM fails the same way a failed licence gate does, because the gate can't run without it.
+- **Nightly re-scan of stored SBOMs: installations only.** Each installer repo runs `trivy sbom --scanners vuln` every night on the Installation SBOM of its current released version, so a new CVE in software already shipped turns its pipeline red. ATOMs and host apps don't need it: their nightly already resolves dependencies fresh and runs bundler-audit. Who is told about a red nightly is still an open question on the map.
+- **Signing: not on release/3.** There is no cosign and no build attestation. The `.sha256` file is the only integrity check. Signing and provenance are decided on release/4 (Odoo 5861).
+
+## Considered options
+
+- **Trivy for gems, run twice and merged**: `fs` for the graph and `rootfs` for the licences. The groups would have to come from a second install with `BUNDLE_WITHOUT=development:test` and a set difference. That is three tool runs and a merge script to get what Bundler already knows.
+- **Syft for gems**: the same graph-or-licences split, with no groups either.
+- **cyclonedx-ruby**: an old XML format, first licence only, and private gems are dropped.
+- **Syft for images**: a more complete inventory, but a second pinned tool, and Trivy warns that its vulnerability matching is less accurate on SBOMs from another tool.
+- **Merging the image SBOMs into one installation file**: the components of several images get duplicated and their provenance blurs. The image SBOMs exist anyway, so a link is enough.
+- **SBOM failure doesn't block the image push** (the original proposal in thecore_devcontainer#26): the licence gate then has no input, so a release could ship ungated.
+- **24-month retention** (ADR 0043 in the MyTask host repo): too short for the CRA's documentation period, and an SBOM file costs almost nothing to keep.
+
+## Consequences
+
+- The ATOM CI line grows two Ruby scripts with tests: the SBOM writer and the licence checker. Both run in the same job after `bundle install`.
+- thecore_devcontainer#26 changes: the gem SBOM comes from our writer, Trivy covers only the image, and a failed SBOM blocks the push.
+- Point 7 of ADR 0043 in the MyTask host repo (a syft SBOM kept for 24 months) is superseded by this ADR.
+- New term in `GLOSSARY.md`: **Installation SBOM**.

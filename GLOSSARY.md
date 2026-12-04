@@ -32,6 +32,10 @@ _Avoid_: generator override, ORM hook (ambiguous with Rails' own `--orm` flag)
 Whether a generator invocation is scoped to the host app or to a specific ATOM, detected from the invoking terminal's working directory (mirroring the code extension's `workspaceContext.js` gemspec-presence check under `vendor/submodules/`), with an explicit `--atom=NAME` override for scripted/CI invocations. Determines where generated files (models, migrations, concerns) land.
 _Avoid_: workspace context (that's the extension's own internal term), invocation mode
 
+**Installation SBOM**:
+The inventory of one release of an installation: every image it runs, first-party or third-party, identified by digest and pointing at that image's own inventory. It is the record checked night after night for new vulnerabilities in software already shipped. See ADR 0016.
+_Avoid_: aggregated SBOM, deployment SBOM, merged SBOM
+
 **Inverse-association wiring**:
 The migration generator's detection of a `references` column and automatic authoring of the inverse `has_many`/`has_one` on the target model, written into that model's per-target-model concern rather than editing the target model file directly. Rails' own migration generator only ever wires the owning (`belongs_to`) side; this fills the other half. See ADR 0003.
 _Avoid_: reverse association, back-reference, auto-association
