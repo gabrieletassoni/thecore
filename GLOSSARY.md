@@ -16,6 +16,10 @@ _Avoid_: testing guidelines, test policy, CI template
 The single per-ATOM list of its observable behaviours at its public seams, each with its risk class and whether a test in the Dummy app covers it; it is both the confirmed functional description tests are derived from and the backlog of missing tests.
 _Avoid_: risk audit, test plan, functional spec
 
+**Cold-start update**:
+The only way a customer installation is updated: every service is stopped, the new version is deployed and everything starts again, so nothing of the old version runs alongside the new one. Whatever was pending or scheduled before the stop must still be there, and behave the same, after the start. See ADR 0017.
+_Avoid_: hot update, rolling update, live migration
+
 **Default module**:
 A gem-owned module carrying an `ApplicationRecord.subclass`'s default behavior (e.g. default `Api::` serialization shape, default `RailsAdmin::` navigation config), generically `include`d into every subclass at boot rather than requiring a per-model generated concern file. Only models needing genuine customization get a hand-maintained concern on top. See ADR 0001.
 _Avoid_: base concern, shared concern, ApplicationRecord mixin
