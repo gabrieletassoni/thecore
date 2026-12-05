@@ -3,10 +3,11 @@
 # the same scripts (ci/bin/lint, ci/bin/test) on both platforms.
 #
 # Called by an ATOM's thin caller at every CI moment:
-#   - push / pull request: lint + test + sbom;
-#   - release (push to release/3): lint + test + sbom, then publish only if every job is green, with
+#   - push / pull request: lint + test + sbom + licences;
+#   - release (push to release/3): lint + test + sbom + licences, then publish only if every job is green, with
 #     the SBOM attached to the GitHub release;
-#   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test + sbom.
+#   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test + sbom
+#     + licences.
 #
 # Caller interface: only grows within the line (new inputs default to the old behaviour).
 name: ATOM CI line (atom-ci/v3)
@@ -18,6 +19,13 @@ on:
         description: Where a release publishes the gem, `rubygems` or the URL of a gem server.
         type: string
         required: true
+      licence-gate:
+        description: >-
+          Licence gate (ADR 0015): `report-only` (default) or `blocking`. Set `blocking` once the
+          ATOM's own licence declaration and investigation issues are closed.
+        type: string
+        required: false
+        default: report-only
     secrets:
       RUBYGEMS_AUTH_TOKEN:
         description: API key of the publish target, needed only by the release moment.
@@ -166,11 +174,44 @@ jobs:
           path: sbom/
           if-no-files-found: error
 
+  # Licence gate (ADR 0015) at every moment, on the SBOM above: runtime gems against ci/licences.yml
+  # and the repo's .licence-exceptions.yml. Blocks (and so blocks publishing) only when the caller
+  # sets `licence-gate: blocking`; report-only by default.
+  licences:
+    name: Licences
+    needs: [versions, sbom]
+    runs-on: ubuntu-latest
+    env:
+      ATOM_CI_LICENCE_GATE: ${{ inputs.licence-gate }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: sbom
+          path: sbom
+      - name: Licence gate
+        run: .atom-ci/ci/bin/licences
+      - name: Keep the licence report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: licences/
+          if-no-files-found: ignore
+
   # Release moment: a push to release/3. Runs only when every job above is green (needs), so a red
   # job never publishes. A version whose tag exists was published before: skipped, not failed.
   publish:
     name: Publish + Tag
-    needs: [versions, lint, test, sbom]
+    needs: [versions, lint, test, sbom, licences]
     if: github.event_name == 'push' && github.ref == 'refs/heads/release/3'
     runs-on: ubuntu-latest
     permissions:

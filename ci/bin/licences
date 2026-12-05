@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Licence gate job of the ATOM CI line, identical on GitHub and GitLab (ADR 0015): runs
+# ci/scripts/licence_checker.rb on the SBOM job's sbom/<gem>-<version>.cdx.json with the line's
+# ci/licences.yml and the repo's .licence-exceptions.yml (if any), at every moment.
+#
+# ATOM_CI_LICENCE_GATE (caller input `licence-gate` on GitHub, variable on GitLab):
+#   report-only (default)  violations are reported, the job stays green;
+#   blocking               any violation of a runtime gem fails the job, and so blocks publishing.
+# An ATOM switches to blocking once its own licence declaration and investigation issues are closed.
+set -euo pipefail
+line_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+
+mode="${ATOM_CI_LICENCE_GATE:-report-only}"
+case "$mode" in
+  report-only) flags=(--report-only) ;;
+  blocking) flags=() ;;
+  *) echo "ATOM_CI_LICENCE_GATE must be report-only or blocking, not '$mode'." >&2; exit 2 ;;
+esac
+
+shopt -s nullglob
+sboms=(sbom/*.cdx.json)
+if [ "${#sboms[@]}" -ne 1 ]; then
+  echo "Expected exactly one SBOM in sbom/ (from the SBOM job), found ${#sboms[@]}." >&2
+  exit 1
+fi
+if [ -f .licence-exceptions.yml ]; then
+  flags+=(--exceptions .licence-exceptions.yml)
+fi
+
+echo "Licence gate: $mode"
+mkdir -p licences
+status=0
+ruby "$line_dir/ci/scripts/licence_checker.rb" --sbom "${sboms[0]}" --policy "$line_dir/ci/licences.yml" "${flags[@]}" \
+  > licences/report.txt || status=$?
+cat licences/report.txt
+
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "### Licence gate ($mode)"
+    echo
+    grep -E '^Licence gate:' licences/report.txt | sed 's/^/- /' || true
+    grep -E '^VIOLATION ' licences/report.txt | sed 's/^/- /' || true
+  } >> "$GITHUB_STEP_SUMMARY"
+fi
+exit "$status"

@@ -5,12 +5,13 @@ the line's files; documentation, ADRs and samples live on `master`.
 
 | File | What it is |
 | --- | --- |
-| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` → `publish` |
-| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-publish` |
+| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` → `licences` → `publish` |
+| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-licences`, `atom-ci-publish` |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) and the publish gate on it |
+| `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
@@ -58,9 +59,9 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 
 | Moment | GitHub | GitLab | Jobs |
 | --- | --- | --- | --- |
-| Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom |
-| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/*/version.rb` | lint, test, sbom, then publish only if all are green |
-| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, dependencies resolved fresh |
+| Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, licences |
+| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/*/version.rb` | lint, test, sbom, licences, then publish only if all are green |
+| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, licences, dependencies resolved fresh |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
 SimpleCov on top of the ATOM's Gemfile and fails below the floor in `.coverage-floor.yml`
@@ -103,6 +104,43 @@ holds, for the licence checker:
   writer warns on stderr), no `hashes` without a checksum (git and path gems). Never an empty array.
 - `dependencies[]`: the ATOM (its gemspec's runtime dependencies plus the Gemfile's gems) and every
   component, `dependsOn` sorted, `[]` for a leaf.
+
+## Licence gate
+
+The `licences` job (`atom-ci-licences` on GitLab) runs after the SBOM job at every moment:
+`ci/bin/licences` checks `sbom/*.cdx.json` with `ci/scripts/licence_checker.rb` against this line's
+`ci/licences.yml` and the ATOM's own `.licence-exceptions.yml` (repo root, next to
+`.bundler-audit.yml`; optional), prints one line per gem, keeps the report in `licences/report.txt`
+and fails on any violation in blocking mode. Rules (ADR 0015):
+
+- Gated: the ATOM itself (`metadata.component`) and every `required` component. `excluded`
+  (development / test) gems are listed as `report-only` and never fail.
+- A gem passes when one entry of its licence array is on the allowlist (the array is a choice, OR);
+  SPDX expressions are evaluated as written (`OR`, `AND`, parentheses; `X WITH e` counts as `X`);
+  ids match case-insensitively. Deny by default.
+- No licence, or only non-SPDX names (`{license: {name}}`), fails unless a Licence clarification in
+  `ci/licences.yml` covers that gem and version range; it then replaces the declared licences.
+- `LicenseRef-Bancolini-Proprietary` passes only for first-party packages: the ATOM itself and gems
+  whose purl `repository_url` is a `first_party.repositories` entry (`https://gems.bancolini.com/`).
+- A Licence exception admits one gem and needs a `note` (why, and how it goes away); a missing note
+  is an input error (exit 2). A gem whose every licence matches `never_excepted` (GPL, AGPL, SSPL,
+  BUSL, …) is never admitted.
+
+```yaml
+# .licence-exceptions.yml
+exceptions:
+  - gem: net-ping
+    note: Unused; removal tracked in <issue>.
+```
+
+Report-only or blocking is the caller's choice, default `report-only` (so untouched callers stay
+green): GitHub `with: licence-gate: blocking`, GitLab `variables: ATOM_CI_LICENCE_GATE: blocking`.
+An ATOM switches to blocking once its own licence declaration and investigation issues are closed;
+from then on a violation fails push/PR, nightly and the release (publish needs the job).
+
+Checker: `ruby ci/scripts/licence_checker.rb --sbom FILE --policy ci/licences.yml
+[--exceptions FILE] [--report-only]`; plain Ruby, no bundle, no network. Exit 0 no violation (or
+`--report-only`), 1 violations, 2 usage error or malformed input (SBOM, expression, exceptions file).
 
 ## Changing the line
 

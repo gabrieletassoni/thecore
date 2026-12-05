@@ -9,11 +9,12 @@
 #     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/atom-ci.yml
 #   variables:
 #     ATOM_CI_PUBLISH_TARGET: https://gems.bancolini.com/   # or `rubygems`
+#     ATOM_CI_LICENCE_GATE: blocking   # optional, default report-only (ADR 0015)
 #
 # Moments: every branch pipeline (push, web, and the nightly schedule, which the Nightly watcher
-# creates outside the file) runs lint + test + sbom; a push to release/3 that changes the version
-# also publishes, only if every job is green (needs), with the SBOM uploaded to the project's Generic
-# package registry under sbom/<version>/ (ADR 0016).
+# creates outside the file) runs lint + test + sbom + licences; a push to release/3 that changes the
+# version also publishes, only if every job is green (needs), with the SBOM uploaded to the project's
+# Generic package registry under sbom/<version>/ (ADR 0016).
 
 stages:
   - test
@@ -84,12 +85,27 @@ atom-ci-sbom:
     paths:
       - sbom/
 
+# Licence gate (ADR 0015) at every moment, on the SBOM above: runtime gems against ci/licences.yml
+# and the repo's .licence-exceptions.yml. Blocks (and so blocks publishing) only when the caller
+# sets ATOM_CI_LICENCE_GATE: blocking; report-only by default.
+atom-ci-licences:
+  extends: .atom-ci
+  stage: test
+  needs: [atom-ci-sbom]
+  script:
+    - .atom-ci/ci/bin/licences
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - licences/
+
 # Release moment: a push to release/3 that changes lib/*/version.rb. Needs every job, so a red job
 # never publishes. The published version's JUnit report stays as never-expiring evidence.
 atom-ci-publish:
   image: $ATOM_CI_JOB_IMAGE
   stage: release
-  needs: [atom-ci-lint, atom-ci-test, atom-ci-sbom]
+  needs: [atom-ci-lint, atom-ci-test, atom-ci-sbom, atom-ci-licences]
   rules:
     - if: $CI_COMMIT_TAG
       when: never
