@@ -3,9 +3,10 @@
 # the same scripts (ci/bin/lint, ci/bin/test) on both platforms.
 #
 # Called by an ATOM's thin caller at every CI moment:
-#   - push / pull request: lint + test;
-#   - release (push to release/3): lint + test, then publish only if every job is green;
-#   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test.
+#   - push / pull request: lint + test + sbom;
+#   - release (push to release/3): lint + test + sbom, then publish only if every job is green, with
+#     the SBOM attached to the GitHub release;
+#   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test + sbom.
 #
 # Caller interface: only grows within the line (new inputs default to the old behaviour).
 name: ATOM CI line (atom-ci/v3)
@@ -137,11 +138,36 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  # Gem SBOM (ADR 0016) at every moment: CycloneDX JSON 1.7 of the freshly resolved bundle, kept as
+  # an artifact; the release attaches it to the GitHub release, and publish needs it.
+  sbom:
+    name: SBOM
+    needs: versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+      - name: Gem SBOM
+        run: .atom-ci/ci/bin/sbom
+      - name: Keep the SBOM
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+
   # Release moment: a push to release/3. Runs only when every job above is green (needs), so a red
   # job never publishes. A version whose tag exists was published before: skipped, not failed.
   publish:
     name: Publish + Tag
-    needs: [versions, lint, test]
+    needs: [versions, lint, test, sbom]
     if: github.event_name == 'push' && github.ref == 'refs/heads/release/3'
     runs-on: ubuntu-latest
     permissions:
@@ -168,6 +194,25 @@ jobs:
         if: env.version_exists == 'false'
         with:
           ruby-version: ${{ needs.versions.outputs.ruby-version }}
+
+      - uses: actions/checkout@v7
+        if: env.version_exists == 'false'
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+
+      # No SBOM, no publishing (ADR 0016): the gem is pushed only after this check.
+      - name: Get the SBOM
+        if: env.version_exists == 'false'
+        uses: actions/download-artifact@v8
+        with:
+          name: sbom
+          path: sbom
+
+      - name: Check the SBOM
+        if: env.version_exists == 'false'
+        run: .atom-ci/ci/bin/sbom-verify
 
       - name: Get the test reports
         if: env.version_exists == 'false'
@@ -206,17 +251,17 @@ jobs:
           git tag -a "$version" -m "Version $version"
           git push origin "refs/tags/$version"
 
-      - name: Create the release with the JUnit report
+      - name: Create the release with the SBOM and the JUnit report
         if: env.version_exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gem_name=$(basename ./*.gemspec .gemspec)
           shopt -s nullglob
-          reports=()
+          reports=("sbom/$gem_name-$version.cdx.json" "sbom/$gem_name-$version.cdx.json.sha256")
           for f in test-reports/tmp/junit/*.xml; do
             mv "$f" "test-reports/$gem_name-$version-$(basename "$f")"
             reports+=("test-reports/$gem_name-$version-$(basename "$f")")
           done
           gh release create "$version" --verify-tag --title "$version" \
-            --notes "Lint and test suite green on the ATOM CI line atom-ci/v3." "${reports[@]}"
+            --notes "Lint, test suite and SBOM green on the ATOM CI line atom-ci/v3." "${reports[@]}"
