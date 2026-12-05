@@ -1,6 +1,6 @@
 # Solid Queue replaces Sidekiq on release/3 in one step, and Redis leaves after it
 
-**Status**: accepted (2026-12-04, [thecore_background_jobs#5](https://github.com/gabrieletassoni/thecore_background_jobs/issues/5))
+**Status**: accepted (2026-12-04, [thecore_background_jobs#5](https://github.com/gabrieletassoni/thecore_background_jobs/issues/5); amended 2026-12-05: stage 2 timing)
 
 Sidekiq is the only Licence exception on release/3 (ADR 0015: LGPL-3.0), and Sidekiq 7 caps `connection_pool < 3`, `rack < 3.3` and `redis-client < 1`, which holds back security updates of the whole bundle. Host ADR 0035 of mytask-imas had already decided the design (Solid Queue and Solid Cable in the app's own PostgreSQL, Mission Control, a separate worker), but only for release/4. Redis has just three consumers: Sidekiq, Action Cable and the failed-login limit. In the field it runs as Redis 6.2, KeyDB (unmaintained), Redis 7.4 (RSALv2/SSPLv1) and Redis 8 (AGPLv3), none of which the gem gate sees. Research: `docs/research/solid-queue-release3.md` in mytask-imas.
 
@@ -37,3 +37,11 @@ Sidekiq is the only Licence exception on release/3 (ADR 0015: LGPL-3.0), and Sid
 - ADR 0015's Sidekiq exception now ends with the 3.x release that removes Sidekiq, not with release/4. When Redis leaves, its image also leaves the SBOM.
 - The "Redis rule" of map #23 (an ATOM depending on Sidekiq gets a Redis CI service) ends with this change. Adopting Solid Queue and Solid Cable is no longer out of that map's scope.
 - Restoring a backup restores the queues too: each installation's restore runbook clears `solid_queue_ready_executions` and `solid_queue_scheduled_executions` after a restore.
+
+## Amendment (2026-12-05): stage 2 starts before production everywhere
+
+Phase 0 is done (every release/3 host on Rails 8.1), so the GitLab hosts move to Solid Queue now. The owner decided to start stage 2 at the same time, instead of waiting for stage 1 to run in production everywhere:
+
+- Each host takes stage 1 and stage 2 in **one release**: Solid Queue, Solid Cable, the in-memory failed-login limit, no `redis` gem. `thecore_background_jobs` keeps the first-boot Redis import (`redis-client`), so the jobs still waiting in an installation's Redis are imported on its first boot as long as `REDIS_URL` is set.
+- The gate moves from "stage 1 in production everywhere" to **each installation**: an installer drops `cache` and `REDIS_URL` only on the update after a boot whose import found Redis empty (installer tickets, one per installation). The devcontainer's Labs compose drops `cache` only after every Labs stack has booted the new version once.
+- The RFID gate stays: De Petro's production moves to Solid Cable only after the Labs load test passes (p95 under 300 ms, no lost reads).
