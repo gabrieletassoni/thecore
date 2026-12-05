@@ -1320,9 +1320,9 @@ A Thecore application is deployed as a set of Docker Compose services defined in
 | Service | Image | Purpose |
 |---|---|---|
 | `db` | `postgres:15-bookworm` | PostgreSQL database |
-| `cache` | `eqalpha/keydb` | Redis-compatible cache (Sidekiq backend) |
+| `cache` | `redis:7-bookworm` | Redis for Action Cable and the failed-login limit, read once by the first-boot Sidekiq import; removed in stage 2 (ADR 0017) |
 | `backend` | app image | Rails server (entrypoint: `entrypoint.sh`) |
-| `worker` | app image | Sidekiq worker (entrypoint: `entrypoint-sidekiq.sh`) |
+| `worker` | app image | Solid Queue worker running the app's `bin/jobs` (entrypoint: `entrypoint-jobs.sh`, healthcheck `healthcheck-jobs.sh` on the Solid Queue heartbeat) |
 
 The `backend` entrypoint runs the following steps in sequence, stopping with an error if any step fails:
 
@@ -1363,7 +1363,7 @@ LANG=it_IT.UTF-8
 
 `ADMIN_PASSWORD` is optional, and is a secret too: don't commit it either. If `ADMIN_PASSWORD` is unset or empty, the seed (thecore_auth_commons >= 3.6.2) creates the first admin, `admin@BASE_DOMAIN`, with a random password written to `/root/persistence/${COMPOSE_PROJECT_NAME}/storage/admin_initial_password` on the Docker host (mode `0600`, never logged; or `docker compose exec backend cat storage/admin_initial_password`). Change it after the first login and delete the file. The admin is created only on a database without one, so setting or changing `ADMIN_PASSWORD` later has no effect. Older backends fall back to the fixed `Change#1`.
 
-**Background jobs.** From `thecore_backend_commons` 3.10, a failed Sidekiq job is never retried and only the latest failure is kept in Redis; set `THECORE_JOB_RETRIES` or `THECORE_FAILED_JOBS_KEPT` in an installation's `.env` file to change that for that installation (see the app's `CLAUDE.md`, "Code conventions").
+**Background jobs.** From `thecore_background_jobs` 3.1 (ADR 0017) every job runs on Solid Queue in the app's PostgreSQL database; a failed job is never retried and only the latest failed execution is kept (visible in Mission Control at `/jobs`); set `THECORE_JOB_RETRIES` or `THECORE_FAILED_JOBS_KEPT` in an installation's `.env` file to change that for that installation (see the app's `CLAUDE.md`, "Code conventions").
 
 ### CI/CD
 
