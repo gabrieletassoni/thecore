@@ -11,8 +11,9 @@
 #     ATOM_CI_PUBLISH_TARGET: https://gems.bancolini.com/   # or `rubygems`
 #
 # Moments: every branch pipeline (push, web, and the nightly schedule, which the Nightly watcher
-# creates outside the file) runs lint + test; a push to release/3 that changes the version also
-# publishes, only if every job is green (needs).
+# creates outside the file) runs lint + test + sbom; a push to release/3 that changes the version
+# also publishes, only if every job is green (needs), with the SBOM uploaded to the project's Generic
+# package registry under sbom/<version>/ (ADR 0016).
 
 stages:
   - test
@@ -71,12 +72,24 @@ atom-ci-test:
     reports:
       junit: tmp/junit/*.xml
 
+# Gem SBOM (ADR 0016) at every moment: CycloneDX JSON 1.7 of the freshly resolved bundle.
+atom-ci-sbom:
+  extends: .atom-ci
+  stage: test
+  needs: []
+  script:
+    - .atom-ci/ci/bin/sbom
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - sbom/
+
 # Release moment: a push to release/3 that changes lib/*/version.rb. Needs every job, so a red job
 # never publishes. The published version's JUnit report stays as never-expiring evidence.
 atom-ci-publish:
   image: $ATOM_CI_JOB_IMAGE
   stage: release
-  needs: [atom-ci-lint, atom-ci-test]
+  needs: [atom-ci-lint, atom-ci-test, atom-ci-sbom]
   rules:
     - if: $CI_COMMIT_TAG
       when: never
@@ -85,7 +98,27 @@ atom-ci-publish:
         - lib/*/version.rb
   variables:
     GEM_HOST_API_KEY: $BANCOLINI_WRITABLE_GEMS_CREDENTIALS
+  before_script:
+    - !reference [.atom-ci, before_script]
   script:
+    # No SBOM, no publishing: the SBOM is checked and stored before the gem is pushed. The Generic
+    # package registry keeps it (and its .sha256) forever under sbom/<version>/.
+    - |
+      sbom="$(.atom-ci/ci/bin/sbom-verify)"
+      version="$(ruby -e 'print Gem::Specification.load(Dir["*.gemspec"].first).version')"
+      package="sbom"
+      if [ -n "${ATOM_CI_PUBLISH_DRY_RUN:-}" ]; then package="sbom-dry-run"; fi
+      for f in "$sbom" "$sbom.sha256"; do
+        curl --fail-with-body --silent --show-error --retry 3 --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --upload-file "$f" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/$package/$version/$(basename "$f")"
+        echo
+      done
+      echo "SBOM stored: $CI_PROJECT_URL/-/packages (generic package $package $version)"
+      if [ -n "${ATOM_CI_PUBLISH_DRY_RUN:-}" ]; then
+        echo "ATOM_CI_PUBLISH_DRY_RUN set: the gem is not published."
+        exit 0
+      fi
     - |
       if [ "$ATOM_CI_PUBLISH_TARGET" = "rubygems" ]; then
         unset GITLAB_GEM_REPO_TARGET
@@ -98,3 +131,4 @@ atom-ci-publish:
     expire_in: never
     paths:
       - tmp/junit/
+      - sbom/

@@ -5,11 +5,12 @@ the line's files; documentation, ADRs and samples live on `master`.
 
 | File | What it is |
 | --- | --- |
-| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` → `publish` |
-| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-publish` |
+| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` → `publish` |
+| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-publish` |
 | `ci/versions.yml` | Postgres image, Ruby, GitLab job image, rubocop / rubocop-rails, in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
+| `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) and the publish gate on it |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
@@ -57,13 +58,51 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 
 | Moment | GitHub | GitLab | Jobs |
 | --- | --- | --- | --- |
-| Push / PR | `push`, `pull_request` | branch pipeline | lint, test |
-| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/*/version.rb` | lint, test, then publish only if all are green |
-| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, dependencies resolved fresh |
+| Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom |
+| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/*/version.rb` | lint, test, sbom, then publish only if all are green |
+| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, dependencies resolved fresh |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
 SimpleCov on top of the ATOM's Gemfile and fails below the floor in `.coverage-floor.yml`
 (`line:` / `branch:` percentages) when the ATOM commits one.
+
+## Gem SBOM
+
+The `sbom` job (`atom-ci-sbom` on GitLab) resolves the ATOM's own Gemfile with lockfile checksums on,
+installs it and writes `sbom/<gem>-<version>.cdx.json` plus `<…>.cdx.json.sha256` (`sha256sum`
+format), kept as a job artifact at every moment. At release, publish runs `ci/bin/sbom-verify`
+before pushing the gem: a missing SBOM, a wrong `.sha256` or an SBOM of another version blocks it.
+Then the SBOM and its `.sha256` are attached to the GitHub release (thecore_* ATOMs) or uploaded to
+the project's GitLab Generic package registry as package `sbom`, version `<version>` (SPOT ATOMs).
+GitLab only: `ATOM_CI_PUBLISH_DRY_RUN` set on a publish job uploads to package `sbom-dry-run`
+instead and pushes no gem (a canary aid; publish still runs only where its rules allow).
+
+Supplier: `Gabriele Tassoni` on GitHub, `Bancolini` on GitLab, or `ATOM_CI_SBOM_SUPPLIER`.
+
+Writer (`ruby ci/scripts/sbom_writer.rb --gemfile Gemfile --supplier NAME --output FILE
+[--gem-path DIR]... [--tool-version V]`, run with `bundle exec` so the gem paths are the bundle's;
+no network; exit 2 and no file on a usage error, a missing lock or a missing gemspec). What the SBOM
+holds, for the licence checker:
+
+- `specVersion` `1.7`; `metadata.timestamp` (UTC), `metadata.lifecycles` `[{phase: build}]`,
+  `metadata.tools.components[0]` (`atom-ci-sbom-writer`, version `<writer>+<line sha>`),
+  `metadata.supplier`.
+- `metadata.component`: the ATOM (`type: library`, name, version, `purl`, `bom-ref` = purl,
+  supplier, `licenses` from its gemspec).
+- `components[]`: every gem of the installed bundle except the ATOM, one per name (the platform
+  variant installed here). `bom-ref` = `purl` = `pkg:gem/<name>@<version>`, with qualifiers
+  `platform=<platform>` (not `ruby`) and `repository_url=<gem server>` (not rubygems.org) in that
+  order. `scope`: `required` when reachable from a Gemfile dependency outside the `development` and
+  `test` groups (the gemspec's runtime dependencies), else `excluded`. `hashes`: one `SHA-256` from
+  the lock's `CHECKSUMS`.
+- `licenses[]`: one item per entry of the gem's licence array, in gemspec order, never merged: a
+  string in CycloneDX 1.7's SPDX list → `{license: {id}}`; one with ` OR ` / ` AND ` / ` WITH ` or
+  starting `LicenseRef-` / `DocumentRef-` → `{expression}` (not validated); anything else verbatim →
+  `{license: {name}}`. An array of several entries carries no AND/OR (ADR 0015 reads it as OR).
+- Unknown means absent: no `licenses` when the gemspec declares none or the gem isn't installed (the
+  writer warns on stderr), no `hashes` without a checksum (git and path gems). Never an empty array.
+- `dependencies[]`: the ATOM (its gemspec's runtime dependencies plus the Gemfile's gems) and every
+  component, `dependsOn` sorted, `[]` for a leaf.
 
 ## Changing the line
 
