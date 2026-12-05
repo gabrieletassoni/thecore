@@ -1,0 +1,222 @@
+# ATOM CI line atom-ci/v3, GitHub side (ADR 0011). The equivalent GitLab jobs are in
+# ci/gitlab/atom-ci.yml: same jobs, same moments, same blocking rules, and the job logic itself is
+# the same scripts (ci/bin/lint, ci/bin/test) on both platforms.
+#
+# Called by an ATOM's thin caller at every CI moment:
+#   - push / pull request: lint + test;
+#   - release (push to release/3): lint + test, then publish only if every job is green;
+#   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test.
+#
+# Caller interface: only grows within the line (new inputs default to the old behaviour).
+name: ATOM CI line (atom-ci/v3)
+
+on:
+  workflow_call:
+    inputs:
+      publish-target:
+        description: Where a release publishes the gem, `rubygems` or the URL of a gem server.
+        type: string
+        required: true
+    secrets:
+      RUBYGEMS_AUTH_TOKEN:
+        description: API key of the publish target, needed only by the release moment.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Versions
+    runs-on: ubuntu-latest
+    outputs:
+      line-ref: ${{ steps.ref.outputs.line-ref }}
+      postgres-image: ${{ steps.versions.outputs.ATOM_CI_POSTGRES_IMAGE }}
+      ruby-version: ${{ steps.versions.outputs.ATOM_CI_RUBY_VERSION }}
+      rubocop-version: ${{ steps.versions.outputs.ATOM_CI_RUBOCOP_VERSION }}
+      rubocop-rails-version: ${{ steps.versions.outputs.ATOM_CI_RUBOCOP_RAILS_VERSION }}
+    steps:
+      - name: Check out the ATOM
+        uses: actions/checkout@v4
+
+      # The caller's `uses: …/atom-ci.yml@<ref>` names the line ref; the scripts and versions are
+      # fetched at that same ref, so a work branch of the line is tried as a whole.
+      - name: Find the line ref in the caller
+        id: ref
+        env:
+          CALLER: ${{ github.workflow_ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          caller_file="${CALLER#"$REPOSITORY"/}"
+          caller_file="${caller_file%%@*}"
+          # Same pattern as ci/bin/line-ref, which can't be fetched before the ref is known.
+          ref="$(sed -nE 's#.*gabrieletassoni/thecore/\.github/workflows/atom-ci\.yml@([^[:space:]"'"'"']+).*#\1#p' \
+            "$caller_file" | head -n 1)"
+          if [ -z "$ref" ]; then
+            echo "::error::No atom-ci reference found in $caller_file"
+            exit 1
+          fi
+          echo "line-ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the line
+        uses: actions/checkout@v4
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ steps.ref.outputs.line-ref }}
+          path: .atom-ci
+
+      - name: Read ci/versions.yml
+        id: versions
+        run: .atom-ci/ci/bin/versions-to-output | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    name: Lint
+    needs: versions
+    runs-on: ubuntu-latest
+    env:
+      ATOM_CI_RUBOCOP_VERSION: ${{ needs.versions.outputs.rubocop-version }}
+      ATOM_CI_RUBOCOP_RAILS_VERSION: ${{ needs.versions.outputs.rubocop-rails-version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+      - name: rubocop
+        run: .atom-ci/ci/bin/lint
+
+  test:
+    name: Test suite
+    needs: versions
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ${{ needs.versions.outputs.postgres-image }}
+        env:
+          POSTGRES_PASSWORD: postgres # Throwaway service container, gone with the job.
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      RAILS_ENV: test
+      CI: "true"
+      JUNIT_REPORT_DIR: ${{ github.workspace }}/tmp/junit
+      ATOM_CI_RUBY_VERSION: ${{ needs.versions.outputs.ruby-version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+      - name: Dummy app tests and coverage
+        run: .atom-ci/ci/bin/test
+      - name: Keep the JUnit and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            tmp/junit/
+            coverage/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  # Release moment: a push to release/3. Runs only when every job above is green (needs), so a red
+  # job never publishes. A version whose tag exists was published before: skipped, not failed.
+  publish:
+    name: Publish + Tag
+    needs: [versions, lint, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/3'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the version tag and create its release
+    env:
+      PUBLISH_TARGET: ${{ inputs.publish-target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check if version already exists
+        run: |
+          version=$(grep -oP 'VERSION = "\K[^"]+' lib/*/version.rb)
+          echo "version=$version" >> "$GITHUB_ENV"
+          if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "Version $version already exists"
+            echo "version_exists=true" >> "$GITHUB_ENV"
+          else
+            echo "version_exists=false" >> "$GITHUB_ENV"
+          fi
+
+      - uses: ruby/setup-ruby@v1
+        if: env.version_exists == 'false'
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+
+      - name: Get the test reports
+        if: env.version_exists == 'false'
+        continue-on-error: true # An ATOM without a JUnit reporter publishes without the report.
+        uses: actions/download-artifact@v4
+        with:
+          name: test-reports
+          path: test-reports
+
+      # The gem goes first, the tag after: a failed push leaves no tag behind, so re-running the
+      # workflow retries it. A version the target already has is not pushed again.
+      - name: Publish the gem
+        if: env.version_exists == 'false'
+        env:
+          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_AUTH_TOKEN }}
+        run: |
+          gem_name=$(basename ./*.gemspec .gemspec)
+          gem build ./*.gemspec
+          if [ "$PUBLISH_TARGET" = "rubygems" ]; then
+            published=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' \
+              "https://rubygems.org/api/v2/rubygems/$gem_name/versions/$version.json") || true
+            if [ "$published" = "200" ]; then
+              echo "$gem_name $version is already on RubyGems: not pushing it again"
+              exit 0
+            fi
+            gem push ./*.gem
+          else
+            gem push --host "$PUBLISH_TARGET" ./*.gem
+          fi
+
+      - name: Set git tag
+        if: env.version_exists == 'false'
+        run: |
+          git config --local user.email "noreply@alchemic.it"
+          git config --local user.name "AlchemicIT"
+          git tag -a "$version" -m "Version $version"
+          git push origin "refs/tags/$version"
+
+      - name: Create the release with the JUnit report
+        if: env.version_exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gem_name=$(basename ./*.gemspec .gemspec)
+          shopt -s nullglob
+          reports=()
+          for f in test-reports/tmp/junit/*.xml; do
+            mv "$f" "test-reports/$gem_name-$version-$(basename "$f")"
+            reports+=("test-reports/$gem_name-$version-$(basename "$f")")
+          done
+          gh release create "$version" --verify-tag --title "$version" \
+            --notes "Lint and test suite green on the ATOM CI line atom-ci/v3." "${reports[@]}"

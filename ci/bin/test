@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Test job of the ATOM CI line, identical on GitHub and GitLab: the ATOM's minitest suite in its
+# Dummy app (test/dummy) on the PostgreSQL service described by PG* variables, with SimpleCov line
+# + branch coverage and the ATOM's committed floor (.coverage-floor.yml) enforced when present.
+# Gemfile.lock is never committed by an ATOM: dependencies are resolved fresh on every run.
+set -euo pipefail
+line_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+export ATOM_CI_ROOT="$PWD"
+
+ruby_version="$(ruby -e 'print RUBY_VERSION')"
+if [ -n "${ATOM_CI_RUBY_VERSION:-}" ] && [ "$ruby_version" != "$ATOM_CI_RUBY_VERSION" ]; then
+  echo "WARNING: Ruby $ruby_version, but ci/versions.yml pins $ATOM_CI_RUBY_VERSION." >&2
+fi
+
+# The database is the PG* service: a DATABASE_URL from the job image must not win over it.
+unset DATABASE_URL
+
+# SimpleCov is added on top of the ATOM's Gemfile, never written into it.
+cat > Gemfile.atom-ci <<'RUBY'
+eval_gemfile File.expand_path("Gemfile", __dir__)
+gem "simplecov", require: false unless dependencies.any? { |d| d.name == "simplecov" }
+RUBY
+export BUNDLE_GEMFILE="$PWD/Gemfile.atom-ci"
+
+bundle install --jobs 4 --retry 3
+(cd test/dummy && bundle exec bin/rails db:create)
+
+rm -rf coverage
+# RUBYOPT reaches every Ruby process of the suite, but only after bundler/setup (not in `bundle`
+# itself), so the Gemfile's SimpleCov is the one started.
+bundle exec env RUBYOPT="-rbundler/setup -r$line_dir/ci/coverage/start.rb ${RUBYOPT:-}" rake test
+
+report="$(ruby "$line_dir/ci/scripts/coverage_floor.rb" coverage/.last_run.json .coverage-floor.yml)" && status=0 || status=$?
+echo "$report"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  { echo '### Coverage'; echo; echo "$report" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+fi
+exit "$status"

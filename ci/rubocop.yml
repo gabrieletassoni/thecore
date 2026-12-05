@@ -1,0 +1,48 @@
+# Shared rubocop base of the ATOM CI line atom-ci/v3: the MyTask IMAS host's cops (defaults +
+# rubocop-rails, NewCops on). ATOMs and host apps inherit it by URL (ADR 0011):
+#
+#   inherit_from:
+#     - https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml
+#     - .rubocop_todo.yml
+#
+# with `--ignore-parent-exclusion` in the repo's `.rubocop` file and rubocop's downloaded
+# `.rubocop-https---*.yml` cache gitignored. CI lints with the versions pinned in ci/versions.yml.
+plugins:
+  - rubocop-rails
+
+AllCops:
+  NewCops: enable
+  TargetRubyVersion: 3.3
+  # ATOMs commit no Gemfile.lock, so rubocop-rails can't infer the Rails line: release/3 is 8.1.
+  TargetRailsVersion: 8.1
+  SuggestExtensions: false
+  Exclude:
+    - 'bin/*'
+    - 'db/**/*'
+    - 'vendor/**/*'
+    - 'node_modules/**/*'
+    - 'tmp/**/*'
+    - 'log/**/*'
+    - 'coverage/**/*'
+    - 'Gemfile'
+    - 'Rakefile'
+    - 'config.ru'
+    # Generated parts of an ATOM's Dummy app (test/dummy).
+    - 'test/dummy/bin/*'
+    - 'test/dummy/db/**/*'
+    - 'test/dummy/tmp/**/*'
+    - 'test/dummy/log/**/*'
+    # The ATOM CI line's own checkout and files in a CI workspace.
+    - '.atom-ci/**/*'
+    - 'Gemfile.atom-ci'
+
+# DateTime.now ignores travel_to's sub-second precision (stubbed to whole seconds) while
+# updated_at follows Time.now, so a test cannot pin both clocks to one instant.
+Style/DateTime:
+  Enabled: true
+
+# A Semgrep false positive is recorded on the line above the flagged one as
+# `# nosemgrep: <rule-id> -- <reason>`: rule id and reason stay on that one line, however long.
+Layout/LineLength:
+  AllowedPatterns:
+    - '\A\s*# nosemgrep: '

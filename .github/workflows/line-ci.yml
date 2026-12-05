@@ -1,0 +1,35 @@
+# thecore's own CI for the ATOM CI line (ADR 0011): actionlint on the workflows and the tests of
+# the line's scripts, on every push to a line or its work branches and on pull requests into them.
+# The GitLab template is checked by the GitLab canary (thecore-spot-overrides).
+name: Line CI
+
+on:
+  push:
+    branches: ["atom-ci/**"]
+  pull_request:
+    branches: ["atom-ci/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
+
+  scripts:
+    name: Script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Run the tests of ci/bin and ci/scripts
+        run: for t in ci/test/*_test.rb; do ruby "$t" || exit 1; done

@@ -1,0 +1,13 @@
+# ATOM CI line atom-ci/v3: the versions every ATOM (and host app) on release/3 is tested with.
+# GitLab `variables:` syntax, so GitLab pipelines `include: remote:` this file as is; the GitHub
+# reusable workflow reads the same keys. A bump is one edit here and reaches every ATOM on its next
+# run (ADR 0011). PostgreSQL only: no Redis on this line (ADR 0011 amendment, ADR 0017).
+variables:
+  ATOM_CI_POSTGRES_IMAGE: "postgres:15-bookworm"
+  # GitHub installs it with ruby/setup-ruby; on GitLab Ruby comes from the job image below, whose
+  # Ruby must be this one (thecore_devcontainer Dockerfile.common, `FROM ruby:<version>-bookworm`).
+  ATOM_CI_RUBY_VERSION: "3.3.14"
+  ATOM_CI_JOB_IMAGE: "gabrieletassoni/vscode-devcontainers-thecore:3"
+  # Exact versions CI lint installs (the MyTask IMAS host's Gemfile.lock when pinned).
+  ATOM_CI_RUBOCOP_VERSION: "1.93.0"
+  ATOM_CI_RUBOCOP_RAILS_VERSION: "2.38.0"
