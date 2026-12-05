@@ -10,7 +10,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
-| `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) and the publish gate on it |
+| `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
@@ -81,9 +81,18 @@ instead and pushes no gem (a canary aid; publish still runs only where its rules
 
 Supplier: `Gabriele Tassoni` on GitHub, `Bancolini` on GitLab, or `ATOM_CI_SBOM_SUPPLIER`.
 
+Host apps (no gemspec, committed `Gemfile.lock` with its `CHECKSUMS`) run the same `ci/bin/sbom`,
+`ci/bin/sbom-verify` and `ci/bin/licences` from their own jobs, with `ATOM_CI_SBOM_APP_NAME` set
+(plus optional `ATOM_CI_SBOM_APP_VERSION_FILE`, default `version`, and `ATOM_CI_SBOM_APP_LICENCE`, an
+SPDX id or expression): the SBOM is `sbom/<app>-<version>.cdx.json`, its `metadata.component` an
+`application` named on the writer's command line (`--component-name NAME --component-version V
+[--component-licence L]...`, no purl, `bom-ref` `<app>@<version>`), and `dependencies[]` starts from
+the Gemfile's gems. `ci/bin/sbom-subject` prints what the SBOM describes (`gem|app <name> <version>`).
+
 Writer (`ruby ci/scripts/sbom_writer.rb --gemfile Gemfile --supplier NAME --output FILE
-[--gem-path DIR]... [--tool-version V]`, run with `bundle exec` so the gem paths are the bundle's;
-no network; exit 2 and no file on a usage error, a missing lock or a missing gemspec). What the SBOM
+[--gem-path DIR]... [--tool-version V] [--component-name NAME --component-version V
+[--component-licence L]...]`, run with `bundle exec` so the gem paths are the bundle's; no network;
+exit 2 and no file on a usage error, a missing lock or a missing gemspec without `--component-name`). What the SBOM
 holds, for the licence checker:
 
 - `specVersion` `1.7`; `metadata.timestamp` (UTC), `metadata.lifecycles` `[{phase: build}]`,

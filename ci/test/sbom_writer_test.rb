@@ -227,4 +227,50 @@ class SbomWriterTest < Minitest::Test
     refute_includes bom["components"].map { |c| c["name"] }, "buildtool"
     refute_includes @log, "buildtool"
   end
+
+  HOST = File.expand_path("fixtures/sbom/host", __dir__)
+
+  # A host app (no gemspec) names itself with --component-*; its gems are the ATOM fixture's.
+  def write_host_sbom(*extra)
+    @log, code = run_writer("--gemfile", File.join(HOST, "Gemfile"), "--gem-path", File.join(ATOM, "gems"),
+                            "--supplier", "Bancolini", "--output", output, *extra)
+    assert_equal 0, code, @log
+    JSON.parse(File.read(output))
+  end
+
+  def test_a_host_app_without_a_gemspec_is_the_metadata_component_named_on_the_command_line
+    bom = write_host_sbom("--component-name", "mytask-imas", "--component-version", "3.23.85",
+                          "--component-licence", "LicenseRef-Bancolini-Proprietary")
+
+    app = bom.dig("metadata", "component")
+    assert_equal "application", app["type"]
+    assert_equal "mytask-imas", app["name"]
+    assert_equal "3.23.85", app["version"]
+    assert_equal({ "name" => "Bancolini" }, app["supplier"])
+    assert_equal [{ "expression" => "LicenseRef-Bancolini-Proprietary" }], app["licenses"]
+    refute app.key?("purl"), "an application is not a gem: no pkg:gem purl"
+    assert_equal "mytask-imas@3.23.85", app["bom-ref"]
+  end
+
+  def test_a_host_app_lists_its_gems_and_only_development_and_test_gems_are_excluded
+    bom = write_host_sbom("--component-name", "mytask-imas", "--component-version", "3.23.85")
+
+    scopes = bom["components"].to_h { |c| [c["name"], c["scope"]] }
+    assert_equal({ "alpha" => "required", "beta" => "required", "nativegem" => "required",
+                   "proprietary" => "required", "pg" => "required",
+                   "devonly" => "excluded", "devdep" => "excluded" }, scopes)
+    refute bom.dig("metadata", "component").key?("licenses"), "no --component-licence: licence unknown"
+    root = bom["dependencies"].find { |d| d["ref"] == "mytask-imas@3.23.85" }
+    assert_equal ["pkg:gem/alpha@2.0.0", "pkg:gem/devonly@0.9.0", "pkg:gem/pg@1.6.2",
+                  "pkg:gem/proprietary@4.0.0?repository_url=https://gems.bancolini.com/"], root["dependsOn"]
+  end
+
+  def test_a_component_name_without_its_version_is_a_usage_error
+    out, code = run_writer("--gemfile", File.join(HOST, "Gemfile"), "--supplier", "Bancolini", "--output", output,
+                           "--component-name", "mytask-imas")
+
+    assert_equal 2, code, out
+    assert_includes out, "usage"
+    refute File.exist?(output)
+  end
 end

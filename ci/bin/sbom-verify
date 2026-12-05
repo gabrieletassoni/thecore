@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # Publish gate of the ATOM CI line (ADR 0016): the gem SBOM written by ci/bin/sbom must be in
-# sbom/ for the version about to be published, with a .sha256 that matches it. Anything else exits
+# sbom/ for the version about to be published (the gemspec's, or a host app's version file: see
+# ci/bin/sbom-subject), with a .sha256 that matches it. Anything else exits
 # 1 and blocks publishing. Prints the SBOM's path on success.
 set -euo pipefail
 
-shopt -s nullglob
-gemspecs=(./*.gemspec)
-if [ "${#gemspecs[@]}" -ne 1 ]; then
-  echo "Expected exactly one gemspec in the ATOM's root, found ${#gemspecs[@]}: publishing blocked." >&2
+if ! subject="$("$(dirname "$0")/sbom-subject")"; then
+  echo "Publishing blocked." >&2
   exit 1
 fi
-read -r gem_name version < <(ruby -e 'spec = Gem::Specification.load(ARGV[0]); puts "#{spec.name} #{spec.version}"' \
-  "${gemspecs[0]}")
+read -r _kind gem_name version <<< "$subject"
 sbom="$gem_name-$version.cdx.json"
 
 if [ ! -s "sbom/$sbom" ] || [ ! -s "sbom/$sbom.sha256" ]; then

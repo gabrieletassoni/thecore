@@ -6,10 +6,15 @@
 #
 #   ruby sbom_writer.rb --gemfile Gemfile --supplier NAME --output FILE
 #                       [--gem-path DIR]... [--tool-version VERSION]
+#                       [--component-name NAME --component-version VERSION [--component-licence L]...]
 #
+# The SBOM describes the gem the Gemfile's directory builds (its gemspec). A host app has no
+# gemspec: --component-name and --component-version name it instead (an `application`, no purl),
+# with its licences from --component-licence; the gemspec, if any, is then not read.
 # --gem-path defaults to Gem.path (run it with `bundle exec` to read the bundle's own path).
 # Shape of the output and what the licence checker can rely on: README.md, "Gem SBOM".
-# Exits 2, writing nothing, on a usage error, a missing lock or a missing gemspec.
+# Exits 2, writing nothing, on a usage error, a missing lock or a missing gemspec (without
+# --component-name).
 require "bundler"
 require "json"
 require "optparse"
@@ -23,8 +28,9 @@ class Bundle
 
   attr_reader :root, :lock
 
-  def initialize(gemfile, lockfile, gem_paths)
+  def initialize(gemfile, lockfile, gem_paths, read_gemspec: true)
     @gemfile = gemfile
+    @read_gemspec = read_gemspec
     @root = File.dirname(gemfile)
     ENV["BUNDLE_GEMFILE"] = gemfile # Bundler resolves the lock's PATH sources from the Gemfile's dir.
     @lock_text = File.read(lockfile)
@@ -34,6 +40,8 @@ class Bundle
 
   # The artefact itself: the gemspec the Gemfile's `gemspec` directive points at.
   def own_spec
+    return unless @read_gemspec
+
     @own_spec ||= begin
       path = Dir[File.join(root, "*.gemspec")].first
       path && Dir.chdir(root) { Bundler.load_gemspec(path) }
@@ -176,9 +184,9 @@ def fail_with(message)
   exit 2
 end
 
-options = { gem_paths: [], tool_version: TOOL_VERSION }
+options = { gem_paths: [], tool_version: TOOL_VERSION, component_licences: [] }
 usage = "usage: sbom_writer.rb --gemfile Gemfile --supplier NAME --output FILE [--gem-path DIR]... " \
-        "[--tool-version VERSION]"
+        "[--tool-version VERSION] [--component-name NAME --component-version VERSION [--component-licence L]...]"
 begin
   OptionParser.new do |o|
     o.on("--gemfile PATH") { |v| options[:gemfile] = File.expand_path(v) }
@@ -186,18 +194,27 @@ begin
     o.on("--supplier NAME") { |v| options[:supplier] = v }
     o.on("--output PATH") { |v| options[:output] = v }
     o.on("--tool-version VERSION") { |v| options[:tool_version] = v }
+    o.on("--component-name NAME") { |v| options[:component_name] = v }
+    o.on("--component-version VERSION") { |v| options[:component_version] = v }
+    o.on("--component-licence LICENCE") { |v| options[:component_licences] << v }
   end.parse!
 rescue OptionParser::ParseError => e
   fail_with("#{e.message}\n#{usage}")
 end
 fail_with(usage) unless options.values_at(:gemfile, :supplier, :output).all? { |v| v && !v.empty? }
+named = options.values_at(:component_name, :component_version).map { |v| v.to_s.empty? ? nil : v }
+fail_with("--component-name and --component-version go together.\n#{usage}") if named.compact.size == 1
+fail_with("--component-licence needs --component-name.\n#{usage}") if named.none? && options[:component_licences].any?
+app_name, app_version = named
 options[:gem_paths] = Gem.path if options[:gem_paths].empty?
 
 gemfile = options[:gemfile]
 fail_with("No Gemfile.lock next to #{gemfile}: run `bundle install` first.") unless File.file?("#{gemfile}.lock")
-bundle = Bundle.new(gemfile, "#{gemfile}.lock", options[:gem_paths])
+bundle = Bundle.new(gemfile, "#{gemfile}.lock", options[:gem_paths], read_gemspec: app_name.nil?)
 own = bundle.own_spec
-fail_with("No gemspec in #{bundle.root}: the SBOM describes the gem it builds.") unless own
+unless own || app_name
+  fail_with("No gemspec in #{bundle.root}: the SBOM describes the gem it builds (a host app passes --component-name).")
+end
 
 ref_of = bundle.locked_specs.to_h do |locked|
   [locked.name, purl(locked.name, locked.version, platform: locked.platform,
@@ -221,13 +238,22 @@ components = bundle.locked_specs.map do |locked|
 end
 
 supplier = { "name" => options[:supplier] }
-own_ref = purl(own.name, own.version)
-own_component = { "type" => "library", "bom-ref" => own_ref, "supplier" => supplier, "name" => own.name,
-                  "version" => own.version.to_s, "purl" => own_ref }
-own_component["licenses"] = licence_choice(own.licenses) if own.licenses.any?
-own_locked = bundle.lock.specs.find { |s| s.name == own.name }
-direct = (own_locked ? own_locked.dependencies.map(&:name) : []) +
-         bundle.gemfile_dependencies.map(&:name).reject { |name| name == own.name }
+if own
+  own_ref = purl(own.name, own.version)
+  own_component = { "type" => "library", "bom-ref" => own_ref, "supplier" => supplier, "name" => own.name,
+                    "version" => own.version.to_s, "purl" => own_ref }
+  own_licences = own.licenses
+  own_locked = bundle.lock.specs.find { |s| s.name == own.name }
+  direct = (own_locked ? own_locked.dependencies.map(&:name) : []) +
+           bundle.gemfile_dependencies.map(&:name).reject { |name| name == own.name }
+else
+  own_ref = "#{app_name}@#{app_version}"
+  own_component = { "type" => "application", "bom-ref" => own_ref, "supplier" => supplier, "name" => app_name,
+                    "version" => app_version }
+  own_licences = options[:component_licences]
+  direct = bundle.gemfile_dependencies.map(&:name)
+end
+own_component["licenses"] = licence_choice(own_licences) if own_licences.any?
 
 bom = {
   "$schema" => "http://cyclonedx.org/schema/bom-1.7.schema.json",
