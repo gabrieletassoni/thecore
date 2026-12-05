@@ -11,3 +11,7 @@ variables:
   # Exact versions CI lint installs (the MyTask IMAS host's Gemfile.lock when pinned).
   ATOM_CI_RUBOCOP_VERSION: "1.93.0"
   ATOM_CI_RUBOCOP_RAILS_VERSION: "2.38.0"
+  # Exact versions of the blocking security scanners (security job, thecore#26). Brakeman's EOL
+  # dates come with its release: bump it to get new ones.
+  ATOM_CI_BRAKEMAN_VERSION: "8.1.1"
+  ATOM_CI_BUNDLER_AUDIT_VERSION: "0.9.3"
