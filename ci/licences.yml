@@ -1,0 +1,78 @@
+# Licence policy of the ATOM CI line atom-ci/v3 (ADR 0015), read by ci/scripts/licence_checker.rb.
+# Every ATOM and host app inherits it unchanged; only the Licence exceptions are per repo
+# (.licence-exceptions.yml in the repo root, next to .bundler-audit.yml).
+#
+# Deny by default: a runtime gem passes when one alternative of its licence choice (the gemspec's
+# licence array is OR, SPDX expressions are evaluated as written) is on the allowlist.
+
+# SPDX ids, matched case-insensitively.
+allowed:
+  - MIT
+  - MIT-0
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - Apache-2.0
+  - ISC
+  - 0BSD
+  - Zlib
+  - Unlicense
+  - CC0-1.0
+  - PostgreSQL
+  - Ruby
+  - BlueOak-1.0.0
+  - Python-2.0
+
+# Allowed only for first-party packages: the ATOM itself and gems served by a first-party gem
+# server (the `repository_url` of the gem's purl in the SBOM).
+first_party:
+  licences:
+    - LicenseRef-Bancolini-Proprietary
+  repositories:
+    - https://gems.bancolini.com/
+
+# Strong copyleft and source-available licences: a Licence exception never admits a gem whose
+# every alternative is one of these (glob patterns, case-insensitive).
+never_excepted:
+  - GPL-*
+  - AGPL-*
+  - SSPL-*
+  - BUSL-*
+  - Elastic-*
+  - RSALv2
+  - Commons-Clause
+
+# Licence clarifications: the SPDX id a gem's upstream licence text grants, where the gemspec
+# declares a non-SPDX name or nothing. It replaces the declared licences for the versions in the
+# range, corrects a fact and waives nothing. Re-check the text whenever a range moves. First-party
+# gems never get one.
+clarifications:
+  - gem: prawn
+    versions: ">= 2.4.0, < 2.6"
+    declared: PRAWN (2.4) / Nonstandard (2.5), GPL-2.0, GPL-3.0
+    licence: Ruby
+    url: https://github.com/prawnpdf/prawn/blob/2.5.0/LICENSE
+  - gem: pdf-core
+    versions: ">= 0.9.0, < 0.11"
+    declared: PRAWN (0.9) / Nonstandard (0.10), GPL-2.0, GPL-3.0
+    licence: Ruby
+    url: https://github.com/prawnpdf/pdf-core/blob/0.10.0/LICENSE
+  - gem: ttfunk
+    versions: ">= 1.7.0, < 1.9"
+    declared: Nonstandard, GPL-2.0, GPL-3.0
+    licence: Ruby
+    url: https://github.com/prawnpdf/ttfunk/blob/1.8.0/LICENSE
+  - gem: nested_form
+    versions: "= 0.3.2"
+    declared: nothing
+    licence: MIT
+    url: https://github.com/ryanb/nested_form/blob/0.3.2/LICENSE
+  - gem: russian_phone
+    versions: ">= 0.8.0, < 0.9"
+    declared: nothing
+    licence: MIT
+    url: https://gitlab.com/rocket-science/russian_phone/-/blob/master/LICENSE.txt
+  - gem: cap2
+    versions: "= 0.2.2"
+    declared: nothing
+    licence: MIT
+    url: https://github.com/lmars/cap2/blob/master/LICENSE
