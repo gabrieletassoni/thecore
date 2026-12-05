@@ -31,11 +31,19 @@ fi
 
 # The ATOM's own Gemfile (the test job's SimpleCov is not part of the ATOM). The lock is never
 # committed by an ATOM: it is resolved here, with the sha256 of every gem in its CHECKSUMS.
+# Bundler >= 2.6 writes the CHECKSUMS; ci/versions.yml pins the one used here.
 unset DATABASE_URL
+bundle=(bundle)
+if [ -n "${ATOM_CI_BUNDLER_VERSION:-}" ] && [ "$(bundle --version | awk '{print $NF}')" != "$ATOM_CI_BUNDLER_VERSION" ]; then
+  gem install --no-document bundler -v "$ATOM_CI_BUNDLER_VERSION"
+  bundle=(bundle "_${ATOM_CI_BUNDLER_VERSION}_")
+fi
+"${bundle[@]}" --version
 export BUNDLE_GEMFILE="$PWD/Gemfile" BUNDLE_LOCKFILE_CHECKSUMS=true
-bundle install --jobs 4 --retry 3
+"${bundle[@]}" install --jobs 4 --retry 3
 if ! grep -q '^CHECKSUMS$' Gemfile.lock; then
-  bundle lock --add-checksums
+  echo "Gemfile.lock has no CHECKSUMS: the SBOM would carry no sha256 (Bundler >= 2.6 needed)." >&2
+  exit 1
 fi
 
 read -r gem_name version < <(ruby -e 'spec = Gem::Specification.load(ARGV[0]); puts "#{spec.name} #{spec.version}"' \
@@ -46,7 +54,7 @@ sbom="$gem_name-$version.cdx.json"
 
 rm -rf sbom
 mkdir -p sbom
-bundle exec ruby "$line_dir/ci/scripts/sbom_writer.rb" --gemfile "$BUNDLE_GEMFILE" --supplier "$supplier" \
+"${bundle[@]}" exec ruby "$line_dir/ci/scripts/sbom_writer.rb" --gemfile "$BUNDLE_GEMFILE" --supplier "$supplier" \
   --tool-version "$tool_version${line_sha:++$line_sha}" --output "sbom/$sbom"
 (cd sbom && sha256sum "$sbom" > "$sbom.sha256")
 
