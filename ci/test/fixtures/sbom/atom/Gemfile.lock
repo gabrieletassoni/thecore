@@ -1,0 +1,80 @@
+GIT
+  remote: https://example.invalid/gitgem.git
+  revision: abcdef1234567890abcdef1234567890abcdef12
+  specs:
+    gitgem (0.2.0)
+
+PATH
+  remote: .
+  specs:
+    demo_atom (1.2.3)
+      alpha (>= 2.0)
+      dual
+      exprgem
+      ghost
+      nolic
+      oddlic
+      proprietary
+
+PATH
+  remote: vendor/localgem
+  specs:
+    localgem (0.1.0)
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    alpha (2.0.0)
+      beta (~> 1.0)
+      nativegem
+    beta (1.4.0)
+    devdep (0.3.0)
+    devonly (0.9.0)
+      beta (~> 1.0)
+      devdep
+    dual (3.0.0)
+    exprgem (1.1.0)
+    ghost (0.0.1)
+    buildtool (2.8.9)
+    nativegem (1.0.0)
+      buildtool (~> 2.8)
+    nativegem (1.0.0-x86_64-linux)
+    nolic (0.5.0)
+    oddlic (2.2.0)
+    pg (1.6.2)
+
+GEM
+  remote: https://gems.bancolini.com/
+  specs:
+    proprietary (4.0.0)
+
+PLATFORMS
+  ruby
+  x86_64-linux
+
+DEPENDENCIES
+  demo_atom!
+  devonly
+  gitgem!
+  localgem!
+  pg
+
+CHECKSUMS
+  alpha (2.0.0) sha256=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
+  beta (1.4.0) sha256=b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2
+  demo_atom (1.2.3)
+  devdep (0.3.0) sha256=d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3
+  devonly (0.9.0) sha256=d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4
+  dual (3.0.0) sha256=e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5
+  exprgem (1.1.0) sha256=f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6
+  buildtool (2.8.9) sha256=6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d
+  ghost (0.0.1) sha256=0707070707070707070707070707070707070707070707070707070707070707
+  nativegem (1.0.0) sha256=1818181818181818181818181818181818181818181818181818181818181818
+  nativegem (1.0.0-x86_64-linux) sha256=2929292929292929292929292929292929292929292929292929292929292929
+  nolic (0.5.0)
+  oddlic (2.2.0) sha256=3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a
+  pg (1.6.2) sha256=4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b
+  proprietary (4.0.0) sha256=5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c
+
+BUNDLED WITH
+   4.0.20
