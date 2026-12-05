@@ -14,6 +14,7 @@
    - 4.2 [Create an ATOM](#42-create-an-atom)
      - 4.2.1 [The `thecore:atom` generator (terminal alternative)](#421-the-thecoreatom-generator-terminal-alternative)
      - 4.2.2 [Publishing an ATOM, and changing it later](#422-publishing-an-atom-and-changing-it-later)
+     - 4.2.3 [The ATOM test standard: joining the ATOM CI line](#423-the-atom-test-standard-joining-the-atom-ci-line)
    - 4.3 [Add a database migration](#43-add-a-database-migration)
    - 4.4 [Add a model to an ATOM](#44-add-a-model-to-an-atom)
      - 4.4.1 [Inverse-association wiring (any context)](#441-inverse-association-wiring-any-context)
@@ -631,7 +632,8 @@ unlike "Create an ATOM"'s own free-text input, which converts spaces to undersco
    `add_to_db_migration.rb`, `assets.rb`, `abilities.rb`), `config/locales`,
    `lib/root_actions`/`member_actions`/`collection_actions`, JS/CSS asset directories, the
    RailsAdmin main view directory, `db/seeds.rb`.
-6. Generates **both** CIs unconditionally — no prompt for which git host you'll actually push to;
+6. Generates **both** CIs unconditionally (full copies, not yet the thin callers of the ATOM CI
+   line: move the ATOM onto the line as [§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line) describes) — no prompt for which git host you'll actually push to;
    whichever one you don't end up using simply never triggers:
    - `.github/workflows/gempush.yml` runs on pushes to `release/3` only: when the version in
      `lib/*/version.rb` has no git tag yet, it tags it and pushes the gem to RubyGems.org with the
@@ -710,6 +712,10 @@ release.
    - **GitLab** (gems on a private gem server): `build_gem` runs `gem-compile.sh`, which pushes to
      `GITLAB_GEM_REPO_TARGET` with the credentials in the `GEMS_REPO_CREDENTIALS` CI/CD variable,
      or to RubyGems.org when `GITLAB_GEM_REPO_TARGET` isn't set.
+   - **On the ATOM CI line** ([§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line)): the
+     line's publish job does it on both platforms, only after every job is green, and stores the
+     gem SBOM with the release (GitHub release asset, or GitLab Generic package `sbom`). The GitLab
+     job reads the gem server's credentials from `BANCOLINI_WRITABLE_GEMS_CREDENTIALS`.
 
    The gemspec's `allowed_push_host` must name the same server: `gem push` refuses any other.
 3. Once the version is on the gem server, replace the `path:` line in the main app's `Gemfile`
@@ -730,6 +736,131 @@ which the main app's `CLAUDE.md` also states:
 Never patch the installed gem, and never work around an ATOM's problem from the main app. An ATOM
 not yet cloned in `vendor/submodules/` is added first with `git submodule add -b release/3 <url>
 vendor/submodules/<name>`, committed with the change that needed it.
+
+---
+
+### 4.2.3 The ATOM test standard: joining the ATOM CI line
+
+Every ATOM on `release/3` follows the **ATOM test standard** (terms in `GLOSSARY.md`, decisions in
+ADRs 0011–0018 under `docs/adr/`):
+
+- its tests run against its own **Dummy app** (`test/dummy`) on PostgreSQL;
+- its CI is the shared **ATOM CI line** `atom-ci/v3` (a branch of this repository), consumed by
+  thin callers and never copied;
+- its tests come from its **Behaviour inventory**, `docs/BEHAVIOUR_INVENTORY.md`, confirmed by the
+  maintainer;
+- the **Nightly watcher** keeps its nightly alive and files every red nightly in its tracker.
+
+The line's [`README.md`](https://github.com/gabrieletassoni/thecore/blob/atom-ci/v3/README.md) is
+the reference for the caller files, the jobs and the file formats below; this section is the
+adoption path. Until `thecore:atom` writes ATOMs on the line (ADR 0012, thecore_generators#30),
+a new ATOM joins it the same way as an existing one.
+
+**What the line runs.** The same jobs, scripts and blocking rules on GitHub and GitLab:
+
+| Job | What it checks |
+| --- | --- |
+| lint | rubocop and rubocop-rails at the versions pinned in `ci/versions.yml`, on the ATOM's `.rubocop.yml` |
+| test | the minitest suite in `test/dummy` on PostgreSQL (`PG*` variables, no Redis), SimpleCov line + branch coverage against the ATOM's floor |
+| sbom | the gem SBOM `sbom/<gem>-<version>.cdx.json` (CycloneDX 1.7) and its `.sha256` (ADR 0016) |
+| security | brakeman (only where `app/` exists) and bundler-audit on a freshly resolved `Gemfile.lock` |
+| licences | the licence gate: the SBOM against the Licence policy (ADR 0015) |
+| publish | release only, after every job above is green |
+
+| Moment | When | What blocks |
+| --- | --- | --- |
+| Push / PR | every push, pull requests to `release/3` | lint, test, sbom, brakeman (EOL checks excluded); bundler-audit only reports |
+| Release | push to `release/3` with a new version in `lib/<name>/version.rb` | everything: bundler-audit too, and publishing needs every job and a valid SBOM |
+| Nightly | 05:00 Europe/Rome, dependencies resolved fresh | everything, plus brakeman's EOL checks, obsolete brakeman ignores and expired `.bundler-audit.yml` entries |
+
+The licence gate blocks at every moment once the ATOM switches it to blocking (step 7); until then
+it reports. CodeQL (GitHub) and GitLab SAST / Secret Detection are report-only and never block.
+
+**Joining the line**, in the ATOM's repository on a branch, merged into `release/3` when green:
+
+1. **Thin callers.** Replace the ATOM's CI with the line's callers, copied from the line's
+   README: `.github/workflows/gempush.yml` calling
+   `gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` with `publish-target:
+   rubygems`, or a `.gitlab-ci.yml` that includes `ci/versions.yml` and `ci/gitlab/atom-ci.yml`
+   from `raw.githubusercontent.com` with `ATOM_CI_PUBLISH_TARGET:
+   https://gems.bancolini.com/`. Delete what the line now provides: the old jobs, the GitLab SAST /
+   Secret Detection includes, the `security-summary` job and `script/security_summary.rb` with its
+   test. The GitHub nightly is the caller's `schedule:`; the GitLab nightly is a pipeline schedule,
+   outside the file.
+2. **Gemspec and Gemfile.** The gemspec requires `rails ">= 8.1", "< 8.2"`, declares its own
+   licence (`MIT` for thecore_* ATOMs, `LicenseRef-Bancolini-Proprietary` for SPOT ATOMs) and holds
+   every runtime dependency. The `Gemfile` holds `gemspec` plus the development and test gems.
+   `Gemfile.lock` stays untracked, so the nightly resolves fresh dependencies.
+3. **Dummy app on PostgreSQL.** `test/dummy` takes its database server from the `PG*` variables
+   and declares only this ATOM, so a missing runtime dependency fails as a gemspec bug. The suite is
+   minitest only, with no SQLite, no Redis and no skipped tests. CI runs `bin/rails db:create` in
+   `test/dummy`, then `rake test` from the ATOM's root.
+4. **Rubocop freeze.** Add the three lint files: `.rubocop.yml` inheriting
+   `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml` and then
+   `.rubocop_todo.yml`, with `inherit_mode` merging `Exclude`, `.rubocop` with
+   `--ignore-parent-exclusion`, and `.rubocop-https*` in `.gitignore` (rubocop's download of the
+   base). Generate the todo once, with the versions pinned in `ci/versions.yml`:
+
+   ```bash
+   rubocop --auto-gen-config --no-exclude-limit --no-offense-counts --no-auto-gen-timestamp
+   ```
+
+   Commit it as it comes out, with no mass autocorrect: the adoption commit dates the freeze, and
+   lint blocks from that commit on, so new code is clean and old offences are fixed when touched.
+5. **Coverage floor.** Once the suite is green, commit `.coverage-floor.yml` with the current
+   percentages, rounded down:
+
+   ```yaml
+   line: 72.5
+   branch: 48.0
+   ```
+
+   The test job fails below either floor. The floor only goes up, by hand, after each seam's tests
+   land. Without the file, coverage is reported and never fails.
+6. **Ignore files**, only when a finding is accepted rather than fixed. Brakeman:
+   `config/brakeman.ignore`, every entry with a `note`. bundler-audit: `.bundler-audit.yml`, one
+   entry per line with its expiry and note:
+
+   ```yaml
+   ignore:
+     - CVE-2026-1234 # expires 2027-03-31: fixed only in rack 4, our floor is rack 3
+   ```
+
+   An entry without note or expiry blocks at release; an expired one blocks the nightly.
+7. **Licence gate.** The gate reads the SBOM and the line's `ci/licences.yml` (allowlist and
+   Licence clarifications). A Licence exception goes in the ATOM's `.licence-exceptions.yml`, next
+   to `.bundler-audit.yml`, always with a note saying why and how it goes away:
+
+   ```yaml
+   exceptions:
+     - gem: net-ping
+       note: Unused; removal tracked in <issue>.
+   ```
+
+   The gate starts report-only. Once the ATOM's own licence declaration and investigation issues
+   are closed, switch it to blocking: `licence-gate: blocking` under the GitHub caller's `with:`,
+   or `ATOM_CI_LICENCE_GATE: blocking` in the GitLab caller's `variables:`.
+8. **Optional integrations.** Every guard on a constant outside the ATOM's dependency closure
+   (`defined?(X)`, `const_defined?`, `safe_constantize`, `rescue NameError`) is classified (ADR
+   0014): **A** downstream gem, the code moves to the ATOM that depends on both sides; **B**
+   downstream ATOM, an extension point with a default that the downstream ATOM fills; **C** host
+   constant, a host contract stubbed in `test/dummy/app/models`; **D** dead branch, deleted. Moves
+   of kind A and B are released as a pair with the other ATOM. Rails framework probes
+   (`defined?(Rails::Server)`) are not integrations.
+9. **Nightly watcher registration.** Ask the maintainer to add the ATOM to the Nightly watcher's
+   watched list (repository, platform, the branches with a nightly, its tracker or Odoo project).
+   The list lives in the watcher's private GitLab project, never on the line. The watcher then
+   creates a missing GitLab schedule, re-enables a GitHub schedule disabled after 60 days without
+   commits, and opens one "Nightly red" item per red branch.
+
+**Behaviour inventory** (after the ATOM is green on the line). Run `/behaviour-inventory` (the
+`thecore-skills` plugin, see the [README](https://github.com/gabrieletassoni/thecore#claude-code-skills-for-atoms)):
+the agent drafts `proposed` entries seam by seam (endpoint, public method or module, job, rake
+task, initializer or hook), each a given / when / then with literal values, and the maintainer
+confirms them one seam at a time. Only `confirmed` entries drive `/tdd`; each seam with uncovered
+critical entries (security, data integrity, host contract, external integrations) becomes one
+ticket. A `disputed` entry gets a bug ticket and no test until its fix. From then on the inventory,
+the tests and the code change in the same commit (ADR 0013).
 
 ---
 
@@ -1367,7 +1498,7 @@ LANG=it_IT.UTF-8
 
 **The app** (`.gitlab-ci.yml` and `.github/workflows/ci.yml`, from the samples): `build`, `test`, `lint` and the deploy jobs run only on a branch push that changes the `version` file, never for a tag and never in the nightly schedule. `build` runs `app-compile.sh` (above) and pushes the image to the registry; `test` runs against a throwaway Postgres service; `lint` runs RuboCop. On GitLab, `to-dev` deploys every `TARGETENV=dev` target and `to-prod` (manual) deploys production; on GitHub, `to-dev` runs on the push and `to-prod` on manual dispatch. Security scanning (brakeman, bundler-audit, and on GitLab SAST, Secret Detection and `security-summary`) runs on every push and never blocks a deploy; `bundler-audit` also runs nightly and fails then. See the app's `CLAUDE.md`, "Security scanning".
 
-**Each ATOM** publishes its gem when its version changes on `release/3`: `.github/workflows/gempush.yml` on GitHub (to RubyGems.org), `build_gem` in `.gitlab-ci.yml` on GitLab (to `GITLAB_GEM_REPO_TARGET`, or RubyGems.org when unset). See [§4.2.2](#422-publishing-an-atom-and-changing-it-later).
+**Each ATOM** on the ATOM test standard has only thin callers of the ATOM CI line `atom-ci/v3`: lint, Dummy app tests, gem SBOM, security and licence gate at push/PR, release and nightly, publishing only when every job is green ([§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line)). An ATOM not yet on the line publishes its gem when its version changes on `release/3`: `.github/workflows/gempush.yml` on GitHub (to RubyGems.org), `build_gem` in `.gitlab-ci.yml` on GitLab (to `GITLAB_GEM_REPO_TARGET`, or RubyGems.org when unset). See [§4.2.2](#422-publishing-an-atom-and-changing-it-later).
 
 ---
 
