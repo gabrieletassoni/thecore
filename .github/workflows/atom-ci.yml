@@ -37,7 +37,7 @@ jobs:
       rubocop-rails-version: ${{ steps.versions.outputs.ATOM_CI_RUBOCOP_RAILS_VERSION }}
     steps:
       - name: Check out the ATOM
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # The caller's `uses: …/atom-ci.yml@<ref>` names the line ref; the scripts and versions are
       # fetched at that same ref, so a work branch of the line is tried as a whole.
@@ -59,7 +59,7 @@ jobs:
           echo "line-ref=$ref" >> "$GITHUB_OUTPUT"
 
       - name: Check out the line
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: gabrieletassoni/thecore
           ref: ${{ steps.ref.outputs.line-ref }}
@@ -77,8 +77,8 @@ jobs:
       ATOM_CI_RUBOCOP_VERSION: ${{ needs.versions.outputs.rubocop-version }}
       ATOM_CI_RUBOCOP_RAILS_VERSION: ${{ needs.versions.outputs.rubocop-rails-version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: gabrieletassoni/thecore
           ref: ${{ needs.versions.outputs.line-ref }}
@@ -115,8 +115,8 @@ jobs:
       JUNIT_REPORT_DIR: ${{ github.workspace }}/tmp/junit
       ATOM_CI_RUBY_VERSION: ${{ needs.versions.outputs.ruby-version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: gabrieletassoni/thecore
           ref: ${{ needs.versions.outputs.line-ref }}
@@ -128,7 +128,7 @@ jobs:
         run: .atom-ci/ci/bin/test
       - name: Keep the JUnit and coverage reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: |
@@ -149,7 +149,7 @@ jobs:
     env:
       PUBLISH_TARGET: ${{ inputs.publish-target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -172,7 +172,7 @@ jobs:
       - name: Get the test reports
         if: env.version_exists == 'false'
         continue-on-error: true # An ATOM without a JUnit reporter publishes without the report.
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: test-reports
           path: test-reports
