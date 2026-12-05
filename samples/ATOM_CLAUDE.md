@@ -82,9 +82,10 @@ sequence based on the situation.
 
 ## Code conventions
 
-- Follow RuboCop. `rails plugin new` set it up with `rubocop-rails-omakase` (`.rubocop.yml`
-  inherits Rails' omakase rules; add this ATOM's own cops there). Run `bundle exec rubocop`
-  before committing.
+- Follow RuboCop. `.rubocop.yml` inherits the ATOM CI line's base
+  (`https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml`), then
+  `.rubocop_todo.yml`, the offences frozen when the ATOM joined the line. Fix offences in the code
+  you touch; the todo only ever shrinks. Run `bundle exec rubocop` before committing.
 - Model concerns follow the naming pattern `Api::ModelName` and `RailsAdmin::ModelName` — see
   `docs/GUIDE.md` §1/§5 in the thecore repo for when a concern is needed at all (the default,
   concern-less case is correct for most models).
@@ -129,6 +130,80 @@ app — there's no Rails process to run them against in that case.
 <!-- TODO: any ATOM-specific commands (a rake task this ATOM adds, a seed
      script, etc). -->
 
+## ATOM test standard
+
+This ATOM follows thecore's **ATOM test standard** (thecore `GLOSSARY.md`, ADRs 0011–0018; the
+adoption path is thecore `docs/GUIDE.md` §4.2.3). Its CI is the shared **ATOM CI line**
+`atom-ci/v3`: the thin callers here (`.github/workflows/gempush.yml` or `.gitlab-ci.yml`) only
+reference it, so CI changes are made on the line, never in this repository. The line's
+[README](https://github.com/gabrieletassoni/thecore/blob/atom-ci/v3/README.md) is the reference
+for its jobs and file formats.
+
+- **Jobs**: lint, test (this suite in the **Dummy app** `test/dummy` on PostgreSQL, SimpleCov line
+  + branch coverage), sbom (gem SBOM, CycloneDX 1.7), security (brakeman where `app/` exists,
+  bundler-audit), licences (the Licence policy on the SBOM), and publish at release.
+- **Moments**: push/PR; release (a push to `release/3` with a new version), which publishes only
+  when every job is green; nightly at 05:00 Europe/Rome, with dependencies resolved fresh
+  (`Gemfile.lock` stays untracked) and every security check blocking. The **Nightly watcher**
+  files a red nightly as a "Nightly red" item in this repository's tracker.
+- **Dummy app**: declares only this ATOM, so every gem the shipped code uses belongs in the
+  gemspec; the `Gemfile` holds `gemspec` plus development and test gems only. Minitest only, no
+  Redis, no skipped tests.
+- **Files this repository owns** (each read by a line job):
+  - `.coverage-floor.yml`: `line:` / `branch:` percentages; the test job fails below them. Raise
+    it by hand after new tests land; it never goes down.
+  - `config/brakeman.ignore`: every entry with a `note`.
+  - `.bundler-audit.yml`: one entry per line,
+    `- <advisory id> # expires YYYY-MM-DD: <why it is accepted>`; an expired entry fails the
+    nightly.
+  - `.licence-exceptions.yml`: `exceptions:` of `gem:` + `note:` (why, and how it goes away).
+  - The licence gate is report-only until the caller sets `licence-gate: blocking` (GitHub) or
+    `ATOM_CI_LICENCE_GATE: blocking` (GitLab), once this ATOM's licence issues are closed.
+
+A finding is fixed in the code or the dependency; an ignore or exception entry is the accepted
+exception, with its note.
+
+## Behaviour inventory
+
+`docs/BEHAVIOUR_INVENTORY.md` is this ATOM's confirmed functional description: tests come from it,
+never from reading the code (thecore ADR 0013). Draft and confirm it with the `/behaviour-inventory`
+skill (see "Claude Code skills").
+
+- Entries are grouped by seam (endpoint, public method or module, job, rake task, initializer or
+  hook). Each is one observable behaviour as given / when / then with literal values, and has an
+  id (ATOM prefix plus a number, never reused), a risk class (`security`, `data integrity`,
+  `host contract`, `external integrations` are critical; `other`), a status and, once covered, the
+  test file.
+- Status `proposed` is the agent's draft; only the maintainer, in a live session and one seam at a
+  time, turns it `confirmed`. `disputed` means the code differs from the intent: the entry states
+  both and links a bug ticket in this repository's tracker, with no skipped or red test; the fix
+  starts with `/tdd` from the entry.
+- Only `confirmed` entries drive `/tdd`. Each seam with uncovered critical `confirmed` entries is
+  one ticket; uncovered non-critical entries stay in the inventory as backlog.
+- New behaviour: write its entries first, `confirmed` from the ticket's acceptance criteria with
+  the ticket linked, then the tests and the code, all in one commit.
+
+## Coding standards (checked at `/code-review`)
+
+Judgement rules the reviewer applies to every diff, on top of RuboCop and the CI jobs:
+
+- **Inventory, tests and code move together.** A diff that changes observable behaviour at a seam
+  changes its Behaviour inventory entry, the tests named after that entry and the code in the
+  same commit. A deleted behaviour deletes its entry in that commit; a new one adds a `confirmed`
+  entry linking its ticket.
+- **Test names start with the entry id.** A test covering an inventory entry is named
+  `test "<ID> <what it checks>"` (`test "SET-012 unassigned Manutentore gets 403"`), and its
+  expected values are the literals in the entry, never recomputed by calling the code under test.
+  Tests covering no entry are allowed.
+- **Code only for gems in the dependency closure.** The ATOM contains no code for a gem, ATOM or
+  host class outside its gemspec's dependency closure. Every guard on such a constant (an
+  **Optional integration**: `defined?(X)`, `const_defined?`, `safe_constantize`, `rescue NameError`) is one of thecore
+  ADR 0014's kinds: **A** downstream gem, so the code moves to the ATOM that depends on both
+  sides; **B** downstream ATOM, so this ATOM exposes an extension point with a default and the
+  other side fills it; **C** host constant, a host contract stubbed in `test/dummy/app/models`,
+  with both the present and absent cases as entries; **D** dead branch, deleted. Rails framework
+  probes (`defined?(Rails::Server)`) are not integrations.
+
 ## Publishing
 
 This ATOM is a gem. A host app consumes it from a gem server, with this repository cloned in the
@@ -136,8 +211,10 @@ host's `vendor/submodules/<name>` only to edit it. The repository's branch is `r
 the only branch that publishes, so work on another branch and merge into `release/3` to release.
 
 1. Edit and test here.
-2. Bump `lib/<name>/version.rb` and push to `release/3`. The CI publishes the new version (on
-   GitHub it also tags it); a push that doesn't change the version publishes nothing.
+2. Bump `lib/<name>/version.rb` and push to `release/3`. The ATOM CI line publishes the new
+   version once every job is green (on GitHub it also tags it); a push that doesn't change the
+   version publishes nothing. The gem SBOM goes with it: a missing or mismatched SBOM blocks the
+   release.
 3. Wait until the new version is on the gem server.
 4. In the host app: `bundle update <name> --conservative`, then commit the new `Gemfile.lock`
    together with the moved submodule pointer.
@@ -146,34 +223,25 @@ Where it publishes depends on where the repository lives, and the gemspec's `all
 must name that same server (`gem push` refuses any other):
 
 - **RubyGems.org** (the Thecore base gems, hosted on GitHub): `.github/workflows/gempush.yml`
-  runs on pushes to `release/3`, tags the version and pushes it with the `RUBYGEMS_AUTH_TOKEN`
-  repository secret. `allowed_push_host` is `https://rubygems.org`.
-- **A private gem server** (gems hosted on a GitLab instance): `.gitlab-ci.yml`'s `build_gem` runs
-  the image's `gem-compile.sh` only when `lib/*/version.rb` changes, and never on a tag. It pushes
-  to `GITLAB_GEM_REPO_TARGET` with `GEM_HOST_API_KEY` (a CI/CD variable holding the server's
-  credentials), or to RubyGems.org when `GITLAB_GEM_REPO_TARGET` is unset. `allowed_push_host`
-  is that server's URL, and the host app declares the gem inside its `source "https://<server>/"
-  do ... end` block.
+  passes `publish-target: rubygems` and the `RUBYGEMS_AUTH_TOKEN` repository secret to the line;
+  the SBOM is attached to the GitHub release. `allowed_push_host` is `https://rubygems.org`.
+- **A private gem server** (gems hosted on a GitLab instance): `.gitlab-ci.yml` sets
+  `ATOM_CI_PUBLISH_TARGET` to the server's URL; the line's `atom-ci-publish` runs when
+  `lib/*/version.rb` changes on `release/3`, with the credentials in the
+  `BANCOLINI_WRITABLE_GEMS_CREDENTIALS` CI/CD variable, and stores the SBOM in the project's
+  Generic package registry. `allowed_push_host` is that server's URL, and the host app declares the
+  gem inside its `source "https://<server>/" do ... end` block.
 
-`rails generate thecore:atom NAME --gem-host=<server host>` writes both for a private server; with
-no `--gem-host` it targets RubyGems.org. To move an existing ATOM, change `allowed_push_host` and
-`GITLAB_GEM_REPO_TARGET` together.
+To move an ATOM to another gem server, change `allowed_push_host` and the caller's publish target
+together.
 
 ## Security scanning
 
-Scans report; they never block a release.
-
-- **GitLab** (`.gitlab-ci.yml`): GitLab's **SAST** (Semgrep) and **Secret Detection** templates
-  run on every push, with `needs: []`, so they start with the pipeline. On GitLab CE they only
-  write `gl-sast-report.json`/`gl-secret-detection-report.json` and stay green whatever they find,
-  so `security-summary` (`allow_failure`) runs `script/security_summary.rb` on both reports: it
-  lists the findings in its log and turns orange when there are any, or when a report is missing
-  (`test/script/security_summary_test.rb`, which `bin/rails test` runs with the rest). The reports
-  reach it as job artifacts, so artifacts must be enabled on the GitLab instance.
-- **GitHub**: code scanning (CodeQL default setup), Dependabot alerts and secret scanning with push
-  protection are enabled in the repository's settings, not in a workflow.
-- CVEs in this gem's dependencies are checked by the host app's `bundler-audit`: this gem commits
-  no `Gemfile.lock`, and the host's resolves every ATOM it uses.
+The line's security job runs brakeman at every moment and bundler-audit (blocking at release and
+nightly) on a freshly resolved `Gemfile.lock`; accepted findings go in the ignore files listed under
+"ATOM test standard". Report-only, never blocking: CodeQL default setup on GitHub (a repository
+setting, with Dependabot alerts and secret scanning with push protection), GitLab SAST and Secret
+Detection with `atom-ci-security-summary` on GitLab, all provided by the line.
 
 When a finding needs work, open an issue in this repository's tracker.
 
