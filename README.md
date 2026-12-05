@@ -7,7 +7,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | --- | --- |
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` → `publish` |
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-publish` |
-| `ci/versions.yml` | Postgres image, Ruby, GitLab job image, rubocop / rubocop-rails, in GitLab `variables:` syntax |
+| `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) and the publish gate on it |

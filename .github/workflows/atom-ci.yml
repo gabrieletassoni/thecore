@@ -34,6 +34,7 @@ jobs:
       line-ref: ${{ steps.ref.outputs.line-ref }}
       postgres-image: ${{ steps.versions.outputs.ATOM_CI_POSTGRES_IMAGE }}
       ruby-version: ${{ steps.versions.outputs.ATOM_CI_RUBY_VERSION }}
+      bundler-version: ${{ steps.versions.outputs.ATOM_CI_BUNDLER_VERSION }}
       rubocop-version: ${{ steps.versions.outputs.ATOM_CI_RUBOCOP_VERSION }}
       rubocop-rails-version: ${{ steps.versions.outputs.ATOM_CI_RUBOCOP_RAILS_VERSION }}
     steps:
@@ -144,6 +145,8 @@ jobs:
     name: SBOM
     needs: versions
     runs-on: ubuntu-latest
+    env:
+      ATOM_CI_BUNDLER_VERSION: ${{ needs.versions.outputs.bundler-version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7

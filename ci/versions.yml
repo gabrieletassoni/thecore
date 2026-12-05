@@ -8,6 +8,9 @@ variables:
   # Ruby must be this one (thecore_devcontainer Dockerfile.common, `FROM ruby:<version>-bookworm`).
   ATOM_CI_RUBY_VERSION: "3.3.14"
   ATOM_CI_JOB_IMAGE: "gabrieletassoni/vscode-devcontainers-thecore:3"
+  # Bundler of the SBOM job (ci/bin/sbom): >= 2.6 writes the lock's CHECKSUMS, the sha256 of each
+  # gem in the SBOM. Ruby 3.3's own Bundler (2.5) doesn't. The job image's Bundler on GitLab.
+  ATOM_CI_BUNDLER_VERSION: "4.0.20"
   # Exact versions CI lint installs (the MyTask IMAS host's Gemfile.lock when pinned).
   ATOM_CI_RUBOCOP_VERSION: "1.93.0"
   ATOM_CI_RUBOCOP_RAILS_VERSION: "2.38.0"
