@@ -21,11 +21,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
 
     environment:
-      REDIS_URL: redis://redis:6379/1
       DATABASE_URL: postgres://postgres:postgres@db:5432/app_dev?pool=5
       RAILS_ENV: development
       SECRET_KEY_BASE: dummy
@@ -44,15 +41,6 @@ services:
 
     # Use "forwardPorts" in **devcontainer.json** to forward an app port locally.
     # (Adding the "ports" property to this file will not forward from a Codespace.)
-
-  redis:
-    image: redis:7-bookworm
-    command: redis-server
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 1s
-      timeout: 3s
-      retries: 30
 
   db:
     # Pin both the Postgres major version AND the base OS (bookworm) — Postgres

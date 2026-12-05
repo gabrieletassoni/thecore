@@ -143,33 +143,29 @@ sequence based on the situation.
 - Read a `ThecoreSettings` value where you use it, with
   `ThecoreSettings::Setting.find_by(ns: ..., key: ...)&.raw`, plus a fallback for a blank value. The
   `Settings.ns(...)` DSL memoizes a namespace for the life of the process, so a running Puma or
-  Sidekiq worker keeps the old value after an admin edits it in RailsAdmin.
-- **Background jobs are not retried.** The App template requires `thecore_backend_commons >= 3.10`
-  (keep that `Gemfile` floor: older versions keep Sidekiq's default of 25 retries), whose
-  Sidekiq default is `retry: false` app-wide, mailer jobs included: a failed job runs
-  once and is kept neither in the retry set nor in the Dead Set. Only the latest failed job stays
-  in Redis (the `failed` set of `sidekiq-failures`, capped at 1), visible in the Sidekiq web UI's
-  Failures tab. A death handler writes every failure to the Rails log: job class (or
-  `Mailer#action`), queue, jid and error, never the arguments. A failure is fixed and the job run
-  again, or left to the next scheduled run. Why: retries of jobs that keep failing (mails carrying
-  a whole PDF, refused by the SMTP server) once filled a production Redis to 23 GB.
+  Solid Queue worker keeps the old value after an admin edits it in RailsAdmin.
+- **Background jobs run on Solid Queue, in the app's own PostgreSQL** (`thecore_background_jobs`,
+  ADR 0017 in the thecore repo): the `worker` container runs `bin/jobs`, Mission Control is at
+  `/jobs` (admins only), and there is no Redis. Queue every job with
+  `queue_as { ThecoreBackgroundJobs.queue_name(:default) }` (`<COMPOSE_PROJECT_NAME>_default`,
+  `notset_default` when unset): those are the only queues the worker polls. Schedules are
+  `cron_for_*` Settings, never `SolidQueue::RecurringTask` rows written by hand.
+- **Background jobs are not retried.** A failed job runs once; only the latest failed execution
+  is kept, visible in Mission Control. A failure handler writes every failure to the Rails log:
+  job class (or `Mailer#action`), queue, job id and error, never the arguments. A failure is fixed
+  and the job run again, or left to the next scheduled run. Why: retries of jobs that keep failing
+  (mails carrying a whole PDF, refused by the SMTP server) once filled a production Redis to 23 GB.
   - An installation changes the defaults with `THECORE_JOB_RETRIES` (retries, default `0`) and
     `THECORE_FAILED_JOBS_KEPT` (failed jobs kept, default `1`) in the environment of both
     `backend` and `worker` (its `vendor/deploytargets/<provider>/<customer>.env`). Any value that
     isn't a whole number in range stops the app at boot.
-  - One job sets its own count with Sidekiq's `sidekiq_options retry: 3` (or `retry: false`),
-    which wins over the app-wide value. **Don't use ActiveJob's `retry_on`**: it retries
-    independently of Sidekiq, enqueuing a new copy with all its arguments whatever
-    `THECORE_JOB_RETRIES` says.
-  - To record failures somewhere else too, add your own handler to `config.death_handlers` in a
-    `Sidekiq.configure_server` block, next to the default one; both run. A handler class must be
-    `require`d explicitly in that initializer: autoloaded constants aren't available to
-    initializers, and `configure_server` runs only in the Sidekiq process, so a mistake there
-    crashes the worker at boot while the web app and the tests stay green.
+  - **Don't write ActiveJob's `retry_on`**: retries come only from `THECORE_JOB_RETRIES`.
+  - To record failures somewhere else too, register a handler with
+    `ThecoreBackgroundJobs.on_job_failure(handler)` from an initializer; it receives a
+    `JobFailure` (never the job's arguments), next to the default log handler.
 - `perform_later`/`deliver_later` arguments must be ActiveJob-serializable: records (passed by
-  GlobalID) or JSON-safe primitives. In production they round-trip through JSON to reach Redis, so
-  binary data (PDF bytes, images) is passed `Base64.strict_encode64`-encoded and decoded in the job
-  or mailer.
+  GlobalID) or JSON-safe primitives, never a file's bytes: they round-trip through JSON into the
+  jobs table, so store the file (Active Storage) and pass the record.
 - **No secret in `vendor/deploytargets/`.** That folder is committed, so a `SECRET_KEY_BASE` (or an
   admin password) in a target's `.env` lets anyone who reads the repository forge an admin session.
   `SECRET_KEY_BASE` lives only on the Docker host, in

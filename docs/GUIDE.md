@@ -77,11 +77,10 @@ For platform-specific installation instructions see:
 
 ### What the devcontainer contains
 
-A Thecore app's `.devcontainer/` (written by "Setup Devcontainer", [§3.1](#31-setup-the-devcontainer), and replaced with [the `thecore` samples](SETUP_VSCODE.md#reference-samples) by the App template, [§3.2.1](#321-the-app-application-template-rails-new--m)) runs three Docker Compose services:
+A Thecore app's `.devcontainer/` (written by "Setup Devcontainer", [§3.1](#31-setup-the-devcontainer), and replaced with [the `thecore` samples](SETUP_VSCODE.md#reference-samples) by the App template, [§3.2.1](#321-the-app-application-template-rails-new--m)) runs these Docker Compose services:
 
 - `app` — the container you work in, built `FROM gabrieletassoni/vscode-devcontainers-thecore:3` and run as user `vscode`. The image (`Dockerfile.dev` in `thecore_devcontainer`) carries Ruby 3.3, Rails `~> 7.2.4`, Bundler, RuboCop, ruby-lsp, foreman, the Docker CLI (the host's Docker socket is bind-mounted, so you can build and run containers from inside), and the Thecore extension's `.vsix` at `/etc/thecore/thecore.vsix`.
 - `db` — PostgreSQL 15 (`postgres:15-bookworm`), with a healthcheck; `DATABASE_URL` points the app at it.
-- `redis` — Redis 7, with a healthcheck; `REDIS_URL` points the app at it.
 
 `devcontainer.json` adds the devcontainer features Node.js LTS, GitHub CLI, GitLab CLI, Git LFS, Python, Claude Code and graphviz, a set of VS Code extensions (among them `Shopify.ruby-lsp`, `Anthropic.claude-code`, `gabrieletassoni.thecore`, `eamodio.gitlens`, `ms-azuretools.vscode-docker`), bind mounts for `~/.claude`, `~/.claude.json`, `~/.bundle` and `~/.gem`, an `initializeCommand` and a `postCreateCommand` (see [§3.1](#31-setup-the-devcontainer)).
 
@@ -129,7 +128,7 @@ The "Add a ..." commands and Check Practices work on the ATOM when you right-cli
 ```
 .devcontainer/
   devcontainer.json            ← features, extensions, mounts, initializeCommand, postCreateCommand
-  docker-compose.yml           ← app (user vscode), db (PostgreSQL 15), redis, with healthchecks
+  docker-compose.yml           ← app (user vscode), db (PostgreSQL 15), with healthchecks
   Dockerfile                   ← FROM gabrieletassoni/vscode-devcontainers-thecore:3
   create-db-user.sql           ← run by the db service on its first start
   backend.code-workspace       ← VS Code workspace file
@@ -1320,7 +1319,6 @@ A Thecore application is deployed as a set of Docker Compose services defined in
 | Service | Image | Purpose |
 |---|---|---|
 | `db` | `postgres:15-bookworm` | PostgreSQL database |
-| `cache` | `redis:7-bookworm` | Redis for Action Cable and the failed-login limit, read once by the first-boot Sidekiq import; removed in stage 2 (ADR 0017) |
 | `backend` | app image | Rails server (entrypoint: `entrypoint.sh`) |
 | `worker` | app image | Solid Queue worker running the app's `bin/jobs` (entrypoint: `entrypoint-jobs.sh`, healthcheck `healthcheck-jobs.sh` on the Solid Queue heartbeat) |
 
@@ -1342,7 +1340,7 @@ The `docker-compose.net.yml` overlay wires all services to a `webproxy` Docker n
 
 "Create an App" creates `vendor/deploytargets/` empty, and git doesn't track an empty folder: the folder reaches the repository with your first target. Until then the deploy jobs fail with `ERROR! This script must be run from the directory containing vendor/deploytargets folder.`
 
-`/usr/bin/docker-deploy.sh` (run by the CI deploy jobs) iterates over all providers and their `.env` files, rsyncs the compose files to each Docker host over SSH, and runs `docker compose up -d` there with that `.env` file. Every variable of the `.env` file also reaches the `backend` and `worker` containers (`env_file`), so an installation can set a variable of its own; the fixed values of the compose file (`RAILS_ENV`, `DATABASE_URL`, `REDIS_URL`, …) can't be overridden from it. The deploy computes `IMAGE_TAG_BACKEND` itself (the registry image tagged with the app's `version`).
+`/usr/bin/docker-deploy.sh` (run by the CI deploy jobs) iterates over all providers and their `.env` files, rsyncs the compose files to each Docker host over SSH, and runs `docker compose up -d` there with that `.env` file. Every variable of the `.env` file also reaches the `backend` and `worker` containers (`env_file`), so an installation can set a variable of its own; the fixed values of the compose file (`RAILS_ENV`, `DATABASE_URL`, …) can't be overridden from it. The deploy computes `IMAGE_TAG_BACKEND` itself (the registry image tagged with the app's `version`).
 
 **A customer `.env`:**
 
