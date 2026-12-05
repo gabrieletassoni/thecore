@@ -66,6 +66,19 @@ Explore the public **Thecore** ATOMS [here](https://github.com/gabrieletassoni?t
 
 ---
 
+## Claude Code skills for ATOMs
+
+This repository is also a Claude Code plugin marketplace. Its `thecore-skills` plugin carries the **Behaviour inventory** skill of the ATOM test standard (ADR 0013), which drafts an ATOM's `docs/BEHAVIOUR_INVENTORY.md` and walks the maintainer through confirming it one seam at a time. Install it on the host machine, like `mattpocock-skills`:
+
+```bash
+claude plugin marketplace add gabrieletassoni/thecore
+claude plugin install thecore-skills@thecore
+```
+
+or, on Claude Code 2.1.275 or later, `/plugin install thecore-skills --marketplace gabrieletassoni/thecore`. Then `/behaviour-inventory` in the ATOM's repository.
+
+---
+
 ## Get Involved  
 
 Your contributions can make **Thecore** even better:  

@@ -46,6 +46,8 @@ thecore/
 │   │   └── backend.code-workspace
 │   └── insomnia/
 │       └── ApiV2Tests.json       # Insomnia API test collection
+├── .claude-plugin/marketplace.json # Claude Code plugin marketplace "thecore"
+├── plugins/thecore-skills/        # Plugin: .claude-plugin/plugin.json + skills/behaviour-inventory/SKILL.md
 ├── GLOSSARY.md                    # Domain glossary
 └── README.md                      # Project overview and philosophy
 ```

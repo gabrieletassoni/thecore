@@ -53,6 +53,11 @@ ask the developer to type the `/skill-name` command): `ask-matt`, `grill-with-do
 `domain-modeling`, `codebase-design`, `tdd`, `prototype`, `diagnosing-bugs`, `research`,
 `code-review`, `resolving-merge-conflicts`, `wizard`, `writing-for-agents`.
 
+Thecore's own skills come from the `thecore-skills` plugin, installed on the host the same way
+(`claude plugin marketplace add gabrieletassoni/thecore`, then
+`claude plugin install thecore-skills@thecore`). Its `behaviour-inventory` skill drafts and confirms
+this ATOM's `docs/BEHAVIOUR_INVENTORY.md` (thecore ADR 0013).
+
 <!-- TODO: the skills that publish tickets need this ATOM's issue tracker: run
      /setup-matt-pocock-skills once to configure it (docs/agents/). -->
 

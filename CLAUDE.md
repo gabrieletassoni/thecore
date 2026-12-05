@@ -8,6 +8,7 @@
 docs/            developer docs (GUIDE, WALKTHROUGH, AUTHENTICATION, REST_API, ACTIONCABLE, REACT_FRONTEND*,
                  SETUP_VSCODE*), SUMMARY.md (index), index.html (hand-edited landing page),
                  GUIDE.html/WALKTHROUGH.html (render the .md in the browser), images/, adr/, agents/
+plugins/        Claude Code plugins of the marketplace in .claude-plugin/ (thecore-skills: behaviour-inventory)
 samples/         files fetched by generated apps/ATOMs: CLAUDE.md, ATOM_CLAUDE.md, AGENTS.md, docs/agents/,
                  .gitlab-ci.yml, .github/workflows/, script/ + test/, devcontainer/, sample_swagger.json, insomnia/
 .github/workflows/pages.yml   deploys docs/ to GitHub Pages on every push to main/master (and manual dispatch)
@@ -74,3 +75,12 @@ Matt Pocock's skills come from the `mattpocock-skills` Claude Code plugin instal
 developer's **host** (`claude plugins install mattpocock-skills`, official marketplace), never
 vendored here: no `.agents/skills/`, `.claude/commands/` or `skills-lock.json`. Its `ask-matt` skill
 maps how the skills connect.
+
+Thecore's own skills ship from this repository as a plugin marketplace: `.claude-plugin/marketplace.json`
+lists the `thecore-skills` plugin in `plugins/thecore-skills/` (manifest in its `.claude-plugin/plugin.json`,
+skills under `skills/<name>/SKILL.md`). Developers install it on the host like `mattpocock-skills`
+(`claude plugin marketplace add gabrieletassoni/thecore`, then `claude plugin install thecore-skills@thecore`),
+so the devcontainers' bind-mounted `~/.claude` exposes it in every ATOM and app; the marketplace reads
+`master`. Skills today: `behaviour-inventory` (ADR 0013 flow: draft `proposed` entries, confirm them with
+the maintainer seam by seam, list the per-seam `/tdd` tickets). Bump `plugin.json`'s `version` when a
+skill changes, and check with `claude plugin validate .`.

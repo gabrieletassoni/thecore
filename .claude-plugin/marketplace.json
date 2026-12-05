@@ -1,0 +1,17 @@
+{
+  "name": "thecore",
+  "owner": {
+    "name": "Gabriele Tassoni",
+    "url": "https://github.com/gabrieletassoni"
+  },
+  "description": "Claude Code skills for working on Thecore ATOMs and host apps.",
+  "plugins": [
+    {
+      "name": "thecore-skills",
+      "source": "./plugins/thecore-skills",
+      "description": "Thecore skills: the Behaviour inventory flow of the ATOM test standard (ADR 0013).",
+      "category": "engineering",
+      "keywords": ["thecore", "atom", "behaviour-inventory", "testing"]
+    }
+  ]
+}
