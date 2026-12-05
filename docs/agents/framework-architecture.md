@@ -108,7 +108,7 @@ The orphan branch `atom-ci/v3` holds the **ATOM CI line** (ADR 0011 and its amen
 ### Thecore Applications (described in docs)
 
 - **App CI** (`samples/.gitlab-ci.yml`, `samples/.github/workflows/ci.yml`): build (`app-compile.sh`), test, lint and deploy (`docker-deploy.sh`, reading the committed `vendor/deploytargets/`) on a `version` bump; security scanning on every push and nightly
-- **ATOM CI**: ATOMs on the ATOM test standard keep only thin callers of `atom-ci/v3` (lint + Dummy app tests on PostgreSQL at push/PR, release and nightly; publish only when every job is green). ATOMs not yet adopted, and those `thecore:atom` still writes until ADR 0012 lands in the generator: `gempush.yml` publishes to RubyGems.org from `release/3`; GitLab's `build_gem` publishes when `lib/*/version.rb` changes
+- **ATOM CI**: ATOMs on the ATOM test standard keep only thin callers of `atom-ci/v3` (lint, Dummy app tests on PostgreSQL, gem SBOM, security and licence gate at push/PR, release and nightly; publish only when every job is green; adoption steps in `docs/GUIDE.md` §4.2.3, the agent-facing rules in `samples/ATOM_CLAUDE.md`). ATOMs not yet adopted, and those `thecore:atom` still writes until ADR 0012 lands in the generator: `gempush.yml` publishes to RubyGems.org from `release/3`; GitLab's `build_gem` publishes when `lib/*/version.rb` changes
 
 ## External Resources
 
