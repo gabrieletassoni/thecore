@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# What the SBOM of this repo describes, for ci/bin/sbom and ci/bin/sbom-verify (ADR 0016): prints
+# "<kind> <name> <version>" on one line.
+#
+#   gem <name> <version>          an ATOM: the one gemspec in the repo's root;
+#   app <name> <version>          a host app (no gemspec): ATOM_CI_SBOM_APP_NAME, with the version
+#                                 from the file ATOM_CI_SBOM_APP_VERSION_FILE (default `version`).
+#
+# Exits 1 with a message on stderr when neither applies.
+set -euo pipefail
+
+shopt -s nullglob
+gemspecs=(./*.gemspec)
+if [ "${#gemspecs[@]}" -eq 1 ]; then
+  ruby -e 'spec = Gem::Specification.load(ARGV[0]); puts "gem #{spec.name} #{spec.version}"' "${gemspecs[0]}"
+elif [ "${#gemspecs[@]}" -eq 0 ] && [ -n "${ATOM_CI_SBOM_APP_NAME:-}" ]; then
+  version_file="${ATOM_CI_SBOM_APP_VERSION_FILE:-version}"
+  version="$(tr -d '[:space:]' < "$version_file" 2>/dev/null || true)"
+  if [ -z "$version" ]; then
+    echo "No version in $version_file (ATOM_CI_SBOM_APP_VERSION_FILE) for the host app $ATOM_CI_SBOM_APP_NAME." >&2
+    exit 1
+  fi
+  echo "app $ATOM_CI_SBOM_APP_NAME $version"
+else
+  echo "Expected exactly one gemspec in the repo's root (found ${#gemspecs[@]}), or a host app named by ATOM_CI_SBOM_APP_NAME." >&2
+  exit 1
+fi

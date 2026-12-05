@@ -1,0 +1,45 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    alpha (2.0.0)
+      beta (~> 1.0)
+      nativegem
+    beta (1.4.0)
+    buildtool (2.8.9)
+    devdep (0.3.0)
+    devonly (0.9.0)
+      beta (~> 1.0)
+      devdep
+    nativegem (1.0.0)
+      buildtool (~> 2.8)
+    nativegem (1.0.0-x86_64-linux)
+    pg (1.6.2)
+
+GEM
+  remote: https://gems.bancolini.com/
+  specs:
+    proprietary (4.0.0)
+
+PLATFORMS
+  ruby
+  x86_64-linux
+
+DEPENDENCIES
+  alpha
+  devonly
+  pg
+  proprietary!
+
+CHECKSUMS
+  alpha (2.0.0) sha256=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
+  beta (1.4.0) sha256=b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2
+  buildtool (2.8.9) sha256=6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d
+  devdep (0.3.0) sha256=d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3
+  devonly (0.9.0) sha256=d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4
+  nativegem (1.0.0) sha256=1818181818181818181818181818181818181818181818181818181818181818
+  nativegem (1.0.0-x86_64-linux) sha256=2929292929292929292929292929292929292929292929292929292929292929
+  pg (1.6.2) sha256=4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b
+  proprietary (4.0.0) sha256=5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c
+
+BUNDLED WITH
+   4.0.20
