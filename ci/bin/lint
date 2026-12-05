@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Lint job of the ATOM CI line, identical on GitHub and GitLab: the rubocop and rubocop-rails
+# versions pinned in ci/versions.yml, installed in a private gem home, on the ATOM's .rubocop.yml.
+set -euo pipefail
+: "${ATOM_CI_RUBOCOP_VERSION:?set by ci/versions.yml}" "${ATOM_CI_RUBOCOP_RAILS_VERSION:?set by ci/versions.yml}"
+
+if [ ! -f .rubocop.yml ]; then
+  echo "No .rubocop.yml: an ATOM on the line inherits ci/rubocop.yml of atom-ci/v3 (ADR 0011)." >&2
+  exit 1
+fi
+
+export GEM_HOME="$PWD/.atom-ci/lint-gems" GEM_PATH="$PWD/.atom-ci/lint-gems"
+unset BUNDLE_GEMFILE
+gem install --no-document --silent \
+  "rubocop:$ATOM_CI_RUBOCOP_VERSION" "rubocop-rails:$ATOM_CI_RUBOCOP_RAILS_VERSION"
+"$GEM_HOME/bin/rubocop" --version
+"$GEM_HOME/bin/rubocop" --format progress

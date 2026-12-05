@@ -1,0 +1,100 @@
+# ATOM CI line atom-ci/v3, GitLab side (ADR 0011). Equivalent of .github/workflows/atom-ci.yml:
+# same jobs, same moments, same blocking rules, and the same scripts (ci/bin/lint, ci/bin/test).
+#
+# An ATOM's thin .gitlab-ci.yml includes ci/versions.yml and this file from the same ref, and sets
+# only the publish target:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/atom-ci.yml
+#   variables:
+#     ATOM_CI_PUBLISH_TARGET: https://gems.bancolini.com/   # or `rubygems`
+#
+# Moments: every branch pipeline (push, web, and the nightly schedule, which the Nightly watcher
+# creates outside the file) runs lint + test; a push to release/3 that changes the version also
+# publishes, only if every job is green (needs).
+
+stages:
+  - test
+  - release
+
+.atom-ci:
+  image: $ATOM_CI_JOB_IMAGE
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - if: $CI_COMMIT_BRANCH
+  cache: []
+  # The line's scripts at the ref this file was included from (read from the caller's include).
+  before_script:
+    - |
+      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/gabrieletassoni/thecore/(.+)/ci/gitlab/atom-ci\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
+      if [ -z "$ref" ]; then echo "No atom-ci include found in ${CI_CONFIG_PATH:-.gitlab-ci.yml}"; exit 1; fi
+      echo "ATOM CI line ref: $ref"
+      rm -rf .atom-ci
+      git init --quiet .atom-ci
+      git -C .atom-ci fetch --quiet --depth 1 https://github.com/gabrieletassoni/thecore.git "$ref"
+      git -C .atom-ci checkout --quiet FETCH_HEAD
+
+atom-ci-lint:
+  extends: .atom-ci
+  stage: test
+  needs: []
+  script:
+    - .atom-ci/ci/bin/lint
+
+atom-ci-test:
+  extends: .atom-ci
+  stage: test
+  needs: []
+  services:
+    - name: $ATOM_CI_POSTGRES_IMAGE
+      alias: db
+  variables:
+    POSTGRES_PASSWORD: postgres # Throwaway service container, gone with the job.
+    PGHOST: db
+    PGPORT: "5432"
+    PGUSER: postgres
+    PGPASSWORD: postgres
+    RAILS_ENV: test
+    CI: "true"
+    JUNIT_REPORT_DIR: $CI_PROJECT_DIR/tmp/junit
+  script:
+    - .atom-ci/ci/bin/test
+  coverage: '/^Line coverage: (\d+\.\d+)%/'
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - tmp/junit/
+      - coverage/
+    reports:
+      junit: tmp/junit/*.xml
+
+# Release moment: a push to release/3 that changes lib/*/version.rb. Needs every job, so a red job
+# never publishes. The published version's JUnit report stays as never-expiring evidence.
+atom-ci-publish:
+  image: $ATOM_CI_JOB_IMAGE
+  stage: release
+  needs: [atom-ci-lint, atom-ci-test]
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release/3"
+      changes:
+        - lib/*/version.rb
+  variables:
+    GEM_HOST_API_KEY: $BANCOLINI_WRITABLE_GEMS_CREDENTIALS
+  script:
+    - |
+      if [ "$ATOM_CI_PUBLISH_TARGET" = "rubygems" ]; then
+        unset GITLAB_GEM_REPO_TARGET
+      else
+        export GITLAB_GEM_REPO_TARGET="${ATOM_CI_PUBLISH_TARGET:?the caller sets ATOM_CI_PUBLISH_TARGET}"
+      fi
+    - /usr/bin/gem-compile.sh
+  artifacts:
+    name: "junit-$CI_PROJECT_NAME-$CI_COMMIT_SHORT_SHA"
+    expire_in: never
+    paths:
+      - tmp/junit/

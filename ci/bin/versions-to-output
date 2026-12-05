@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Prints ci/versions.yml's variables as KEY=value lines (for $GITHUB_OUTPUT / $GITHUB_ENV), so the
+# GitHub jobs read exactly what GitLab includes.
+set -euo pipefail
+ruby -ryaml -e 'YAML.safe_load_file(ARGV[0]).fetch("variables").each { |k, v| puts "#{k}=#{v}" }' \
+  "$(cd "$(dirname "$0")/.." && pwd)/versions.yml"

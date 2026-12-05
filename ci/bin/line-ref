@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Prints the atom-ci ref the ATOM's caller file points at (a branch such as atom-ci/v3, a work
+# branch atom-ci/v3-wip-<topic>, or a commit SHA), so the central jobs fetch the line's scripts
+# and versions at the same ref as the jobs themselves.
+#   line-ref <caller file>   (.github/workflows/<caller>.yml or .gitlab-ci.yml)
+set -euo pipefail
+caller="${1:?caller file}"
+ref="$(sed -nE \
+  -e 's#.*gabrieletassoni/thecore/\.github/workflows/atom-ci\.yml@([^[:space:]"'"'"']+).*#\1#p' \
+  -e 's#.*raw\.githubusercontent\.com/gabrieletassoni/thecore/(.+)/ci/gitlab/atom-ci\.yml.*#\1#p' \
+  "$caller" | head -n 1)"
+if [ -z "$ref" ]; then
+  echo "No atom-ci reference found in $caller" >&2
+  exit 1
+fi
+echo "$ref"
