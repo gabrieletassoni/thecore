@@ -3,9 +3,10 @@
 # the same scripts (ci/bin/lint, ci/bin/test) on both platforms.
 #
 # Called by an ATOM's thin caller at every CI moment:
-#   - push / pull request: lint + test;
-#   - release (push to release/3): lint + test, then publish only if every job is green;
-#   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test.
+#   - push / pull request: lint + test + security (brakeman blocks, bundler-audit reports);
+#   - release (push to release/3): lint + test + security, then publish only if every job is green;
+#   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test +
+#     security (brakeman with EOL checks, bundler-audit, expired ignore entries all block).
 #
 # Caller interface: only grows within the line (new inputs default to the old behaviour).
 name: ATOM CI line (atom-ci/v3)
@@ -137,11 +138,31 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  # Security (thecore#26): brakeman blocks at every moment, bundler-audit at release and nightly;
+  # the policy lives in ci/bin/security, shared with GitLab. CodeQL is report-only: the repository's
+  # code scanning default setup, never a job here and never in publish's needs.
+  security:
+    name: Security
+    needs: versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+      - name: brakeman and bundler-audit
+        run: .atom-ci/ci/bin/security
+
   # Release moment: a push to release/3. Runs only when every job above is green (needs), so a red
   # job never publishes. A version whose tag exists was published before: skipped, not failed.
   publish:
     name: Publish + Tag
-    needs: [versions, lint, test]
+    needs: [versions, lint, test, security]
     if: github.event_name == 'push' && github.ref == 'refs/heads/release/3'
     runs-on: ubuntu-latest
     permissions:
