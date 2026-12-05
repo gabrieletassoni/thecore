@@ -35,7 +35,7 @@ Every dependency we ship must carry a permissive licence. The driver is the EU C
   - russian_phone in thecore_settings.
 - Licence declaration tickets: an MIT `LICENSE` and `spec.license` in each thecore_* ATOM that lacks them, the Bancolini licence text (approved by Bancolini), then that licence in every SPOT ATOM and host app.
 - An ATOM whose closure still has an unresolved offender can't gate until it is resolved.
-- The redis image (RSALv2/SSPL from 7.4) is inventoried but not gated. Moving off it belongs to release/4.
+- The redis image (RSALv2/SSPL from 7.4) is inventoried but not gated. Moving off it belongs to release/4. (Superseded: ADR 0017 stage 2 removes the `cache` service from release/3 too.)
 - New terms in `GLOSSARY.md`: **Licence policy**, **Licence clarification**, **Licence exception**.
 
 ## Amendment (2026-12-04): Sidekiq leaves release/3
