@@ -103,10 +103,12 @@ See `docs/ACTIONCABLE.md` for Ruby and JavaScript client examples.
 - Push to `main` or `master`
 - Manual dispatch
 
+The orphan branch `atom-ci/v3` holds the **ATOM CI line** (ADR 0011 and its amendment): the reusable workflow `.github/workflows/atom-ci.yml`, the GitLab template `ci/gitlab/atom-ci.yml`, `ci/versions.yml`, the rubocop base `ci/rubocop.yml` and the shared scripts under `ci/`. Its own CI (`line-ci.yml`, on that branch) runs actionlint and the scripts' tests. `master` carries none of these files; the ruleset "ATOM CI lines" forbids deleting or force-pushing `atom-ci/*` (work branches `atom-ci/*-wip-*` excluded). The line's `README.md` shows the thin callers.
+
 ### Thecore Applications (described in docs)
 
 - **App CI** (`samples/.gitlab-ci.yml`, `samples/.github/workflows/ci.yml`): build (`app-compile.sh`), test, lint and deploy (`docker-deploy.sh`, reading the committed `vendor/deploytargets/`) on a `version` bump; security scanning on every push and nightly
-- **ATOM CI** (written by `thecore:atom`): `gempush.yml` publishes to RubyGems.org from `release/3`; GitLab's `build_gem` publishes when `lib/*/version.rb` changes
+- **ATOM CI**: ATOMs on the ATOM test standard keep only thin callers of `atom-ci/v3` (lint + Dummy app tests on PostgreSQL at push/PR, release and nightly; publish only when every job is green). ATOMs not yet adopted, and those `thecore:atom` still writes until ADR 0012 lands in the generator: `gempush.yml` publishes to RubyGems.org from `release/3`; GitLab's `build_gem` publishes when `lib/*/version.rb` changes
 
 ## External Resources
 
