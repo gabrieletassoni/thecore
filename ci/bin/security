@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Security job of the ATOM CI line, identical on GitHub and GitLab (thecore#26, ADR 0011):
+#
+#   | check                          | push/PR | release | nightly |
+#   | brakeman (only where app/)     | blocks  | blocks  | blocks, EOL checks and obsolete ignores included |
+#   | bundler-audit                  | report  | blocks  | blocks  |
+#   | .bundler-audit.yml entry with no expiry/note | report | blocks | blocks |
+#   | .bundler-audit.yml entry expired             | report | report | blocks |
+#
+# Both scanners read the Gemfile.lock this job resolves fresh (ATOMs commit none): bundler-audit
+# audits it, brakeman takes the Rails version from it. Brakeman's ignores are config/brakeman.ignore,
+# each with a note (--ensure-ignore-notes); bundler-audit's are .bundler-audit.yml, each
+# `- <id> # expires YYYY-MM-DD: <note>` (ci/scripts/bundler_audit_ignores.rb).
+set -uo pipefail
+line_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+
+# GitLab gets the pins from the included ci/versions.yml; GitHub reads them here.
+eval "$("$line_dir/ci/bin/versions-to-output" | sed -nE 's/^(ATOM_CI_(BRAKEMAN|BUNDLER_AUDIT)_VERSION)=(.*)$/: "${\1:=\3}"/p')"
+
+moment="$(ruby "$line_dir/ci/scripts/moment.rb")" || { echo "$moment" >&2; exit 2; }
+echo "CI moment: $moment"
+
+unset DATABASE_URL
+# Fresh resolution only: no gem is installed, nothing is compiled.
+bundle lock || exit 1
+
+export GEM_HOME="$PWD/.atom-ci/security-gems" GEM_PATH="$PWD/.atom-ci/security-gems"
+gem install --no-document --silent \
+  "brakeman:$ATOM_CI_BRAKEMAN_VERSION" "bundler-audit:$ATOM_CI_BUNDLER_AUDIT_VERSION" || exit 1
+
+if [ -d app ]; then
+  args=(--no-pager --quiet --ensure-ignore-notes)
+  if [ "$moment" = nightly ]; then
+    args+=(--ensure-no-obsolete-ignore-entries)
+  else
+    args+=(--except EOLRails,EOLRuby) # date-driven: a calendar date never blocks a push or a release
+  fi
+  echo "--- brakeman ${args[*]}"
+  "$GEM_HOME/bin/brakeman" "${args[@]}"
+  brakeman=$?
+else
+  brakeman=skipped
+fi
+
+echo "--- .bundler-audit.yml entries"
+ruby "$line_dir/ci/scripts/bundler_audit_ignores.rb" .bundler-audit.yml "$(date -u +%F)"
+ignores=$?
+
+echo "--- bundle-audit check --update"
+"$GEM_HOME/bin/bundle-audit" check --update
+audit=$?
+
+echo "--- verdict"
+report="$(ruby "$line_dir/ci/scripts/security_verdict.rb" "$moment" "brakeman=$brakeman" "ignores=$ignores" "audit=$audit")"
+status=$?
+echo "$report"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  { echo "### Security ($moment)"; echo; echo "$report" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+fi
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  echo "$report" | grep 'report only' | sed 's/^/::warning::/'
+fi
+exit "$status"
