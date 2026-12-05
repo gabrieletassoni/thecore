@@ -26,3 +26,7 @@ ADR 0006 ported `createATOM.js` faithfully. As a result, every new ATOM defaulte
 
 - ATOMs generated before this keep their full CI copies and API/Admin dependencies until they adopt the standard (the per-ATOM retrofit).
 - A `--with` dependency must already be in the host app's bundle, so the dependency is added to the host first.
+
+## Amendment (2026-12-05): no Redis on `atom-ci/v3` (thecore#43)
+
+The central jobs of `atom-ci/v3` start **PostgreSQL only** (ADR 0011 amendment, ADR 0017): they no longer "always start a Redis service", and the "Redis-backed tests fail, never skip" reason for it is gone with Sidekiq and Redis on release/3. The map's "Redis rule" is retired. Everything else above holds: nothing is derived into the caller, brakeman runs only where `app/` exists, and the only caller input is the publish target.
