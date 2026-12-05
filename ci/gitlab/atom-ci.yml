@@ -27,7 +27,22 @@ stages:
   - test
   - release
 
+# One automatic retry per job, on infrastructure failures only, never on a failing check
+# (thecore ADR 0018 "Timing"). A network error inside a script (bundle install, gem push) is a
+# script_failure, so it is not retried.
+.atom-ci-retry:
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - runner_external_dependency_failure
+      - api_failure
+      - scheduler_failure
+      - stuck_pending_with_matching_runners
+      - server_timeout_running
+
 .atom-ci:
+  extends: .atom-ci-retry
   image: $ATOM_CI_JOB_IMAGE
   rules:
     - if: $CI_COMMIT_TAG
@@ -157,6 +172,7 @@ atom-ci-licences:
 # Release moment: a push to release/3 that changes lib/*/version.rb. Needs every job, so a red job
 # never publishes. The published version's JUnit report stays as never-expiring evidence.
 atom-ci-publish:
+  extends: .atom-ci-retry
   image: $ATOM_CI_JOB_IMAGE
   stage: release
   needs: [atom-ci-lint, atom-ci-test, atom-ci-sbom, atom-ci-security, atom-ci-licences]
