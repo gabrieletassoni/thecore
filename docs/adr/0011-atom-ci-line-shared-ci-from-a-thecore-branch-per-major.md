@@ -40,3 +40,16 @@ Rules:
 - **Availability**: GitLab resolves `include: remote:` when creating the pipeline; if GitHub is unreachable, no SPOT (or host) pipeline is created, nightlies included. Verified on CE 19.5.6 in [Check whether Bancolini GitLab can include CI files from GitHub](https://github.com/gabrieletassoni/thecore/issues/31): no outbound allowlist is enforced; if "deny all requests except allowed" is ever turned on, `raw.githubusercontent.com` must be allowlisted.
 - Only public files can be included (no credentials are sent), which holds because `thecore` is public.
 - An image or rubocop bump is one edit to `versions.yml`; no Renovate is needed for it.
+
+## Amendment (2026-12-05): no Redis on `atom-ci/v3`, and how the line was built (thecore#43, #44)
+
+**No Redis on `atom-ci/v3`.** Decided while writing spec thecore#43, after ADR 0017 took Sidekiq and then Redis out of release/3: the central jobs start PostgreSQL only, and `ci/versions.yml` carries no redis image. "Redis always runs as a service" above no longer holds for v3, and the map's "Redis rule" (an ATOM depending on Sidekiq gets a Redis CI service) is retired with ADR 0017. `thecore_background_jobs`' first-boot Redis import is tested with a fake `redis-client` and is deleted once every installation has run it.
+
+Settled while building the line (#44):
+
+- `atom-ci/v3` is an orphan branch: it carries only the line's files and shares no history with `master`.
+- One reusable workflow, `.github/workflows/atom-ci.yml` (jobs `versions`, `lint`, `test`, `publish`), and one GitLab template, `ci/gitlab/atom-ci.yml` (`atom-ci-lint`, `atom-ci-test`, `atom-ci-publish`). The job logic is the same scripts on both platforms (`ci/bin/lint`, `ci/bin/test`), so equivalence holds by construction; only services and publishing are written per platform. Later jobs (security, SBOM, licences) join the same files and the publish job's `needs`, so callers don't change.
+- The jobs follow the caller's ref: they read it from the caller's `uses: …/atom-ci.yml@<ref>` or include URL and fetch the scripts and versions at that ref, so a canary pointing at `atom-ci/v3-wip-<topic>` tries the whole work branch. A GitLab caller therefore includes two files from the same ref, `ci/versions.yml` and `ci/gitlab/atom-ci.yml`, and sets `ATOM_CI_PUBLISH_TARGET`.
+- Coverage: the test job adds SimpleCov on top of the ATOM's Gemfile (never written into it), collects line + branch coverage in every process of the suite, and fails below the ATOM's committed `.coverage-floor.yml` (`line:` / `branch:` percentages) when present.
+- The ruleset "ATOM CI lines" covers `atom-ci/*` but excludes `atom-ci/*-wip-*`, so a work branch can be deleted after its merge.
+- Publishing: GitHub publishes on a push to `release/3` whose version tag is missing (then tags and creates the release); GitLab on a push to `release/3` changing `lib/*/version.rb` (`gem-compile.sh` of the job image). Both run only after every job is green.
