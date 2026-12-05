@@ -1,0 +1,11 @@
+# Fixture ATOM bundle for ci/test/sbom_writer_test.rb (never installed: the installed gemspecs are
+# in gems/specifications).
+source "https://rubygems.org"
+
+gemspec
+
+group :development, :test do
+  gem "devonly"
+  gem "gitgem", git: "https://example.invalid/gitgem.git"
+  gem "localgem", path: "vendor/localgem"
+end
