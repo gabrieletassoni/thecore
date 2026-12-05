@@ -56,6 +56,10 @@ _Avoid_: licence waiver, ignore entry, approval
 The rule that every runtime dependency of an ATOM, host app or frontend carries a permissive licence, including first-party code under its own declared licence, so an undeclared licence fails. Dependencies used only in development or tests and OS packages in images are inventoried but not held to it. See ADR 0015.
 _Avoid_: licence compliance, licence scan, OSS policy
 
+**Nightly watcher**:
+The single daily check that makes sure every ATOM, host app and installer actually runs its nightly, revives any nightly that has stopped, and turns each red nightly into one tracked item for its maintainer, open until the nightly is green again. See ADR 0018.
+_Avoid_: nightly monitor, CI bot, schedule checker
+
 **Optional integration**:
 Behaviour of an ATOM that runs only when a gem, ATOM or host class outside its dependency closure is loaded. The ATOM test standard admits it only as an extension point the other side fills, or as a host contract. See ADR 0014.
 _Avoid_: soft dependency, plugin hook, conditional feature

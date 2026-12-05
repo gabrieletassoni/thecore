@@ -43,7 +43,7 @@ Decided in the wayfinder ticket [SBOM generation and maintenance for ATOMs, host
   - Every SBOM has a `.sha256` file next to it. SBOMs are kept forever, never expired.
   - Nothing is attached to the image as an OCI artefact.
 - **No SBOM blocks publishing.** This applies to ATOMs and images alike. A missing SBOM fails the same way a failed licence gate does, because the gate can't run without it.
-- **Nightly re-scan of stored SBOMs: installations only.** Each installer repo runs `trivy sbom --scanners vuln` every night on the Installation SBOM of its current released version, so a new CVE in software already shipped turns its pipeline red. ATOMs and host apps don't need it: their nightly already resolves dependencies fresh and runs bundler-audit. Who is told about a red nightly is still an open question on the map.
+- **Nightly re-scan of stored SBOMs: installations only.** Each installer repo runs `trivy sbom --scanners vuln` every night on the Installation SBOM of its current released version, so a new CVE in software already shipped turns its pipeline red. ATOMs and host apps don't need it: their nightly already resolves dependencies fresh and runs bundler-audit. A red re-scan is reported like any red nightly, by the Nightly watcher (ADR 0018).
 - **Signing: not on release/3.** There is no cosign and no build attestation. The `.sha256` file is the only integrity check. Signing and provenance are decided on release/4 (Odoo 5861).
 
 ## Considered options
