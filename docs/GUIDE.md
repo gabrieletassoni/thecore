@@ -532,31 +532,37 @@ the application, committed to their own Git repository, and released as gems (se
 `rails generate thecore:atom` (thecore_code_extension#40) with those values as
 `--non-interactive --summary=... --description=... --author=... --email=... --url=...` flags —
 see [§4.2.1](#421-the-thecoreatom-generator-terminal-alternative) below for the full "what it
-does" list (Rails engine creation, Scaffold Files, both CI files, `CLAUDE.md`, git init, Gemfile
-wiring). The result is identical either way: this command and a terminal `thecore:atom`
+does" list (Rails engine creation, Scaffold Files, the thin callers of the ATOM CI line,
+`CLAUDE.md`, git init, Gemfile wiring). The result is identical either way: this command and a terminal `thecore:atom`
 invocation are two ways of reaching the exact same generator, not two separate implementations.
 
 **Gemspec dependencies:**
 
-The generator adds both base Thecore ATOMs ("Create an ATOM" always does; the terminal generator
-asks, and `--skip-api-admin-deps` declines in non-interactive mode):
+Dependencies are opt-in (ADR 0012): the generated gemspec depends only on Rails, on the Rails line of
+the ATOM CI line, plus the Thecore ATOMs you choose. Each one is written at `~> X.Y` of the version
+the main app's `Gemfile.lock` resolves, so a dependency must already be in the main app's bundle:
 
 ```ruby
-spec.add_dependency "model_driven_api", "~> 3.9"
-spec.add_dependency "thecore_ui_rails_admin", "~> 3.8"
+spec.add_dependency "rails", ">= 8.1", "< 8.2"
+spec.add_dependency "thecore_backend_commons", "~> 3.16" # from --with=thecore_backend_commons
 ```
 
-If your ATOM depends on another ATOM that already pulls in `thecore_ui_rails_admin` or `model_driven_api`, you only need to declare the other ATOM as a dependency.
+The terminal generator takes them from `--with=<atom,...>` or asks for them
+([§4.2.1](#421-the-thecoreatom-generator-terminal-alternative)); "Create an ATOM" passes the ATOMs
+picked in its multi-select once thecore_code_extension#52 ships it (until then it passes none: add
+them from the terminal, or later by hand). If your ATOM depends on another ATOM that already pulls
+in `thecore_ui_rails_admin` or `model_driven_api`, you only need to declare the other ATOM.
 
 **Autoloading dependencies:**
 
-For every gem declared in the `.gemspec`, add the matching `require` to `lib/[atom_name].rb`:
+The generator adds a `require` to `lib/[atom_name].rb` for each chosen ATOM. A gem you add to the
+`.gemspec` later needs its own:
 
 ```ruby
 # lib/tcp_debugger.rb
-require 'thecore_ui_rails_admin'
-require 'model_driven_api'
-require 'tcp_debugger/engine'
+require "thecore_backend_commons"
+require "tcp_debugger/version"
+require "tcp_debugger/engine"
 ```
 
 **Versioning:**
@@ -579,7 +585,7 @@ Keep the ATOM gem's major version aligned with the Thecore major version it targ
 
 "Create an ATOM" has no field for the gem server: the ATOM it creates publishes to RubyGems.org.
 For a private gem server use the terminal generator's `--gem-host` (§4.2.1), or change the
-gemspec's `allowed_push_host` and the GitLab CI's `GITLAB_GEM_REPO_TARGET` together by hand.
+gemspec's `allowed_push_host` and the callers' publish target together by hand.
 
 ---
 
@@ -611,43 +617,45 @@ unlike "Create an ATOM"'s own free-text input, which converts spaces to undersco
    `--email=`/`--url=` with `--non-interactive` (aborts immediately, listing exactly which
    flags are missing, if any required one is absent). Without a TTY (CI, a child process) it
    behaves as `--non-interactive`.
-2. Asks (default yes; `--skip-api-admin-deps` in non-interactive mode) whether to add
-   `model_driven_api`/`thecore_ui_rails_admin` as dependencies, at this ecosystem's current
-   floor (`~> 3.9`/`~> 3.8`) — declining adds neither, nor the CanCan `abilities.rb` and the dummy
-   app's Devise/`Ability` files that need them; every other Scaffold File/directory below is
-   created either way.
+2. Takes the Thecore ATOMs this ATOM depends on from `--with=<atom,...>` (comma separated), or
+   asks "Thecore ATOMs this ATOM depends on (comma separated, empty for none)" until every name
+   resolves; non-interactively, no `--with` means none. Every name must be resolved by the main
+   app's `Gemfile.lock` (a name it doesn't resolve stops the generator before it writes
+   anything), and becomes `~> X.Y` of that version (ADR 0012).
 3. Runs `bundle exec rails plugin new tcp_debugger -fG --skip-gemfile-entry --skip-hotwire
    --full --database=postgresql --skip-ci` (cwd'd to `vendor/submodules/`), producing the
-   standard Rails engine skeleton with its dummy app on PostgreSQL and without the SQLite
-   GitHub workflow and `dependabot.yml` Rails would add.
-4. Configures the dummy app: `test/dummy/config/database.yml` takes the server from the `PG*`
+   standard Rails engine skeleton with its **Dummy app** on PostgreSQL, then removes what Rails
+   adds for a CI and a style the ATOM CI line replaces (its omakase `.rubocop.yml`, `bin/rubocop`,
+   the Dummy app's `bin/ci` and `config/ci.rb`, its Propshaft settings).
+4. Configures the Dummy app: `test/dummy/config/database.yml` takes the server from the `PG*`
    variables (default: the devcontainer's `db`) and names the databases `tcp_debugger_<env>`;
    `test/dummy/config/boot.rb` keeps only the server and credentials of a `DATABASE_URL` and
    always uses `tcp_debugger_<RAILS_ENV>`, so the ATOM's tests never touch the host app's
-   development database. With the dependencies it also adds the `Ability` class and Devise
-   initializer the Thecore engines expect.
+   development database. Only when the chosen ATOMs bring Devise or CanCanCan, it adds the host
+   pieces the Thecore engines expect: the `Ability` class, Devise's ORM hook, ApplicationCable's
+   base classes and a stand-in for the host's asset pipeline (a host contract, ADR 0014 kind C).
 5. Creates the Scaffold Files/directories (see the file tree in the
    [walkthrough's Step 3](WALKTHROUGH.md#step-3--create-the-first-atom)) — `db/migrate`, the
    API/RailsAdmin concern directories, `config/initializers` (`after_initialize.rb`,
-   `add_to_db_migration.rb`, `assets.rb`, `abilities.rb`), `config/locales`,
-   `lib/root_actions`/`member_actions`/`collection_actions`, JS/CSS asset directories, the
-   RailsAdmin main view directory, `db/seeds.rb`.
-6. Generates **both** CIs unconditionally (full copies, not yet the thin callers of the ATOM CI
-   line: move the ATOM onto the line as [§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line) describes) — no prompt for which git host you'll actually push to;
-   whichever one you don't end up using simply never triggers:
-   - `.github/workflows/gempush.yml` runs on pushes to `release/3` only: when the version in
-     `lib/*/version.rb` has no git tag yet, it tags it and pushes the gem to RubyGems.org with the
-     `RUBYGEMS_AUTH_TOKEN` repository secret.
-   - `.gitlab-ci.yml`: `build_gem` runs the image's `gem-compile.sh` only when `lib/*/version.rb`
-     changes, never for a tag. It pushes to `GITLAB_GEM_REPO_TARGET` (written only for a private
-     gem server, see `--gem-host` below) with `GEM_HOST_API_KEY` = `${GEMS_REPO_CREDENTIALS}`, or to
-     RubyGems.org when the variable is absent. It also includes GitLab's SAST and Secret Detection
-     templates and a `security-summary` job, all report-only.
-   It fetches `script/security_summary.rb` and its test from this repo's `samples/` for that job.
-7. Appends `pg` (when missing), `minitest ~> 5.25` and the two dependencies to the ATOM's
-   `Gemfile`, and sets the gemspec: authors, email, homepage, summary, description,
-   `rails ~> 7.2`, the dependencies, `allowed_push_host` (`https://rubygems.org`, or
-   `https://<--gem-host>`), `source_code_uri` and a `changelog_uri` on `release/3`.
+   `add_to_db_migration.rb`, `assets.rb`, and `abilities.rb` when the chosen ATOMs bring
+   CanCanCan), `config/locales`, `lib/root_actions`/`member_actions`/`collection_actions`, JS/CSS
+   asset directories, the RailsAdmin main view directory, `db/seeds.rb`.
+6. Puts the ATOM on the **ATOM CI line** `atom-ci/v3` from its first commit
+   ([§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line)): only the thin callers
+   `.github/workflows/gempush.yml` (push, pull requests to `release/3`, the nightly `schedule:`)
+   and `.gitlab-ci.yml` (the line's includes; the GitLab nightly is a pipeline schedule the Nightly
+   watcher creates), whose only input is the publish target; the lint files (`.rubocop.yml` on the
+   line's base, `.rubocop`, a `.gitignore` keeping `Gemfile.lock` untracked); a `Rakefile` with the
+   `test` task the line runs; and an empty `docs/BEHAVIOUR_INVENTORY.md` with its header. No
+   brakeman or bundler-audit ignore file: one is added only when a finding is accepted. When the
+   main app bundles `rubocop` and `rubocop-rails`, it runs `rubocop -A` on the new ATOM, so the
+   first push is lint-clean; otherwise it tells you to.
+7. Writes the ATOM's `Gemfile` (`gemspec` plus `pg`, `minitest ~> 5.25` and
+   `minitest-reporters ~> 1.8` only) and sets the gemspec: authors, email, homepage, summary,
+   description, `rails >= 8.1, < 8.2` plus the chosen ATOMs, the licence (`MIT` on RubyGems.org,
+   `LicenseRef-Bancolini-Proprietary` with a private `--gem-host`, ADR 0015), `allowed_push_host`
+   (`https://rubygems.org`, or `https://<--gem-host>`), `source_code_uri` and a `changelog_uri` on
+   `release/3`.
 8. Fetches a `CLAUDE.md` skeleton from this repo's own `samples/ATOM_CLAUDE.md` — the same
    `THECORE_SAMPLES_SOURCE` mechanism the App application template ([§3.2.1](#321-the-app-application-template-rails-new--m))
    already uses for its own asset fetches. It describes the publish flow and the security
@@ -665,7 +673,8 @@ unlike "Create an ATOM"'s own free-text input, which converts spaces to undersco
    Once published (bump lib/tcp_debugger/version.rb and push to release/3; the CI publishes it), switch to the published gem:
      4. Replace that line with gem "tcp_debugger", "~> <major.minor>"
      5. bundle update tcp_debugger --conservative, then commit Gemfile.lock together with the submodule pointer
-   Its own tests run from its directory, on its own test database: cd <path-to-app>/vendor/submodules/tcp_debugger && bundle install && bin/rails db:create && bin/rails test
+   Its own tests run from its directory, on its own test database, as the ATOM CI line runs them: cd <path-to-app>/vendor/submodules/tcp_debugger && bundle install && (cd test/dummy && bin/rails db:create) && bundle exec rake test
+   Its CI is the ATOM CI line atom-ci/v3: ask the maintainer to add it to the Nightly watcher's watched list (thecore docs/GUIDE.md section 4.2.3).
    From then on every change follows the same loop: edit and test in vendor/submodules/tcp_debugger, bump the version, push to release/3, wait for the gem server, bundle update tcp_debugger --conservative, commit Gemfile.lock + the submodule pointer.
    ```
    With `--gem-host`, step 4 adds "inside the `source "https://<host>/" do ... end` block".
@@ -680,9 +689,10 @@ unlike "Create an ATOM"'s own free-text input, which converts spaces to undersco
 
 **`--gem-host=HOST`** (default `rubygems.org`) names the gem server the ATOM publishes to. Pass
 only the host (`gems.example.com`; a scheme or trailing slash is tolerated): it becomes the
-gemspec's `allowed_push_host` (`https://gems.example.com`, which `gem push` enforces) and, when
-it isn't RubyGems, the GitLab CI's `GITLAB_GEM_REPO_TARGET`. A value that isn't a host name stops
-the generator before it writes anything.
+gemspec's `allowed_push_host` (`https://gems.example.com`, which `gem push` enforces) and both
+callers' publish target (`publish-target: https://gems.example.com/` with the
+`GEMS_REPO_CREDENTIALS` repository secret on GitHub, `ATOM_CI_PUBLISH_TARGET` on GitLab). A value
+that isn't a host name stops the generator before it writes anything.
 
 **Compared to "Create an ATOM"**: no difference in the result — "Create an ATOM" delegates to
 this exact generator (thecore_code_extension#40) since `thecore_generators` 3.10.0/3.11.0. The
@@ -753,8 +763,8 @@ ADRs 0011–0018 under `docs/adr/`):
 
 The line's [`README.md`](https://github.com/gabrieletassoni/thecore/blob/atom-ci/v3/README.md) is
 the reference for the caller files, the jobs and the file formats below; this section is the
-adoption path. Until `thecore:atom` writes ATOMs on the line (ADR 0012, thecore_generators#30),
-a new ATOM joins it the same way as an existing one.
+adoption path. `thecore:atom` (thecore_generators 3.19.0, ADR 0012) writes new ATOMs already on
+the line (steps 1–4 below, with nothing to freeze); an existing ATOM joins it with every step.
 
 **What the line runs.** The same jobs, scripts and blocking rules on GitHub and GitLab:
 
@@ -1535,7 +1545,7 @@ LANG=it_IT.UTF-8
 
 ### Terminal equivalents (Model / Migration / Root Action / Member Action / Collection Action / ATOM)
 
-`rails generate model`/`rails generate migration`/`rails generate thecore:root_action`/`rails generate thecore:member_action`/`rails generate thecore:collection_action` are the underlying mechanism for all "Add a ..." rows above (see [§3.3](#33-add-models-to-the-main-application), [§4.3](#43-add-a-database-migration), [§4.4](#44-add-a-model-to-an-atom)) — the VS Code commands are convenience wrappers around them, not separate implementations. This includes Root/Member Action as of `thecore_generators` 3.5.0/3.6.0: `addRootAction.js`/`addMemberAction.js` shell out to the same generators a terminal invocation would use, and "Add a Collection Action" (`addCollectionAction.js`, in the first extension release after 3.10.0) does the same with `thecore:collection_action`. `rails generate thecore:atom` is the terminal equivalent of "Create an ATOM" (see [§4.2.1](#421-the-thecoreatom-generator-terminal-alternative)), but stands apart from the flags table below: it takes no `--atom=NAME` (creating a *new* ATOM only ever happens from the main app root) and has its own separate set of flags (`--summary=`, `--description=`, `--author=`, `--email=`, `--url=`, `--skip-api-admin-deps`, `--non-interactive`, `--gem-host=`), listed in [§4.2.1](#421-the-thecoreatom-generator-terminal-alternative) itself rather than repeated here.
+`rails generate model`/`rails generate migration`/`rails generate thecore:root_action`/`rails generate thecore:member_action`/`rails generate thecore:collection_action` are the underlying mechanism for all "Add a ..." rows above (see [§3.3](#33-add-models-to-the-main-application), [§4.3](#43-add-a-database-migration), [§4.4](#44-add-a-model-to-an-atom)) — the VS Code commands are convenience wrappers around them, not separate implementations. This includes Root/Member Action as of `thecore_generators` 3.5.0/3.6.0: `addRootAction.js`/`addMemberAction.js` shell out to the same generators a terminal invocation would use, and "Add a Collection Action" (`addCollectionAction.js`, in the first extension release after 3.10.0) does the same with `thecore:collection_action`. `rails generate thecore:atom` is the terminal equivalent of "Create an ATOM" (see [§4.2.1](#421-the-thecoreatom-generator-terminal-alternative)), but stands apart from the flags table below: it takes no `--atom=NAME` (creating a *new* ATOM only ever happens from the main app root) and has its own separate set of flags (`--summary=`, `--description=`, `--author=`, `--email=`, `--url=`, `--with=`, `--non-interactive`, `--gem-host=`), listed in [§4.2.1](#421-the-thecoreatom-generator-terminal-alternative) itself rather than repeated here.
 
 | Flag | Applies to | Effect |
 |---|---|---|
