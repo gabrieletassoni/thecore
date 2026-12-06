@@ -390,7 +390,7 @@ vendor/submodules/vehicle_registry/
 │   │   ├── after_initialize.rb        ← hook to require root/member actions
 │   │   ├── add_to_db_migration.rb     ← registers db/migrate with Rails
 │   │   ├── assets.rb                  ← asset precompile declarations
-│   │   └── abilities.rb               ← CanCan ability class stub (only with the API/Admin dependencies)
+│   │   └── abilities.rb               ← CanCan ability class stub (only when the --with ATOMs bring CanCanCan)
 │   └── locales/
 │       ├── en.yml                     ← English i18n stubs
 │       └── it.yml                     ← Italian i18n stubs

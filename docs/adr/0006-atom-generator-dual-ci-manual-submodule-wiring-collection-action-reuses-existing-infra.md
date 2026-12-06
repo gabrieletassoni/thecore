@@ -1,6 +1,6 @@
 # ATOM generator (Phase 4) generates both CI files unconditionally and leaves git/submodule registration manual; Collection Action generator needs no new shared infrastructure
 
-**Status**: partially superseded by ADR 0012 (the generated ATOM's default dependencies and CI content); the dual CI files and the manual git/submodule wiring still stand.
+**Status**: partially superseded by ADR 0012 (the generated ATOM's default dependencies and CI content), implemented in thecore_generators 3.19.0 (thecore_generators#30): both CI files are still generated unconditionally, now as the thin callers of the ATOM CI line; the manual git/submodule wiring still stands.
 
 ADR 0004 deferred the `thecore:atom` generator and a Collection Action generator as part of Phase 3's block. ADR 0005 then scoped only the App application template out of that block, explicitly leaving both "deferred to a future session." This ADR resolves that remaining deferred block — referred to here as Phase 4, since "Phase 3" now refers specifically to the App template that already shipped. The spec is [thecore_generators#19](https://github.com/gabrieletassoni/thecore_generators/issues/19); delivery tickets are tracked below.
 
