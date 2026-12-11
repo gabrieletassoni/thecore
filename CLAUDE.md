@@ -81,6 +81,7 @@ lists the `thecore-skills` plugin in `plugins/thecore-skills/` (manifest in its 
 skills under `skills/<name>/SKILL.md`). Developers install it on the host like `mattpocock-skills`
 (`claude plugin marketplace add gabrieletassoni/thecore`, then `claude plugin install thecore-skills@thecore`),
 so the devcontainers' bind-mounted `~/.claude` exposes it in every ATOM and app; the marketplace reads
-`master`. Skills today: `behaviour-inventory` (ADR 0013 flow: draft `proposed` entries, confirm them with
-the maintainer seam by seam, list the per-seam `/tdd` tickets). Bump `plugin.json`'s `version` when a
+`master`. Skills today: `behaviour-inventory` (ADR 0013 flow: draft `proposed` entries, with every caller
+outside the ATOM, confirm them with the maintainer seam by seam, list the per-seam `/tdd` tickets, and
+rewrite entries after a fix with its `scripts/entry.py`). Bump `plugin.json`'s `version` when a
 skill changes, and check with `claude plugin validate .`.

@@ -55,18 +55,19 @@ Work one seam at a time, finishing it before the next.
 
 1. **Seam map.** List the seams with their entry points (`app/`, `config/` routes and initializers, `lib/`, rake tasks, generators). On adoption or a full audit, every shipped file belongs to a seam or is named as internal to one; the header's seam index lists them all, undrafted ones marked `(not drafted)`. On a one-seam run, draft that seam and list the others as `(not drafted)`.
 2. **Read the seam.** Every branch in its code is a candidate entry: happy path, each guard's outcome, each error.
-3. **Probe.** Run the code in the ATOM's Dummy app on PostgreSQL to settle what reading leaves open: odd inputs, nil and blank values, truthy non-booleans, missing env vars, unexpected HTTP verbs, paths and headers. Use a scratch test file under `test/`, write its output to a file outside the repo, and delete the scratch file when done. The values a probe prints become the entry's literal values. When the Dummy app can't run (no database, missing gems), say so in the seam paragraph and mark the values read-only.
-4. **Write the entries** in the format above, all `proposed`, with risk class and test column. Each entry is phrased as intent-neutral fact about today's behaviour; a behaviour that looks wrong is still written as the code does it, with a question.
-5. **Classify the guards.** Find every guard on a constant outside the gemspec's dependency closure in the seam (`defined?`, `const_defined?`, `safe_constantize`, `constantize`, `rescue NameError`, `respond_to?` on a host object, `request.env` keys a gem fills). Rails framework probes (`defined?(Rails::Server)`, `defined?(ActionController::Base)`) are not integrations. Classify each one per thecore ADR 0014:
+3. **Callers.** Find who calls the seam's entry points outside this ATOM: the gems that depend on it (in a host checkout, `bundle exec gem dependency -R '^<atom>$'`, then search each one's `bundle list --paths` source) and the host apps (`vendor/hosts`, `vendor/atoms`, Bancolini GitLab). Seeds, rake tasks and helpers count, not only views and controllers. Name each call site in the seam paragraph; an entry a caller relies on is risk `host contract`.
+4. **Probe.** Run the code in the ATOM's Dummy app on PostgreSQL to settle what reading leaves open: odd inputs, nil and blank values, truthy non-booleans, missing env vars, unexpected HTTP verbs, paths and headers. Use a scratch test file under `test/`, write its output to a file outside the repo, and delete the scratch file when done. The values a probe prints become the entry's literal values. When the Dummy app can't run (no database, missing gems), say so in the seam paragraph and mark the values read-only.
+5. **Write the entries** in the format above, all `proposed`, with risk class and test column. Each entry is phrased as intent-neutral fact about today's behaviour; a behaviour that looks wrong is still written as the code does it, with a question.
+6. **Classify the guards.** Find every guard on a constant outside the gemspec's dependency closure in the seam (`defined?`, `const_defined?`, `safe_constantize`, `constantize`, `rescue NameError`, `respond_to?` on a host object, `request.env` keys a gem fills). Rails framework probes (`defined?(Rails::Server)`, `defined?(ActionController::Base)`) are not integrations. Classify each one per thecore ADR 0014:
    - **A. Downstream gem**: the code and its entries move to the ATOM that depends on both sides.
    - **B. Downstream ATOM constant**: the upstream ATOM exposes an extension point with a default; each side tests its half.
    - **C. Host constant**: a host contract; the Dummy app gets a minimal stub in `test/dummy/app/`, the entry (risk `host contract`) states the shape the host must provide, and both present and absent cases are entries.
    - **D. Dead branch**: no release/3 host lockfile resolves the gem; deleted at adoption, no entry.
 
    Record each in the Optional integrations table. A classification you aren't sure of becomes an open question. Also note there any gem the shipped code uses with no guard that is missing from the gemspec (it sits only in the Dummy app's Gemfile): that is a gemspec bug or an unclassified integration, and it goes in the open questions.
-6. **Open questions.** Every entry whose intent the code can't settle gets a question with two to four concrete options (keep / change to X / drop). Write them under the seam's table.
+7. **Open questions.** Every entry whose intent the code can't settle gets a question with two to four concrete options (keep / change to X / drop). Write them under the seam's table.
 
-Done when: every branch of the seam's code is an entry or is named in the seam paragraph as internal, every guard has a row, every uncertain entry has a question, and the header's seam index is current. Commit the inventory alone (`docs: draft behaviour inventory for <seam>`) on a branch; the draft changes no code and no test.
+Done when: every branch of the seam's code is an entry or is named in the seam paragraph as internal, every caller outside the ATOM is named, every guard has a row, every uncertain entry has a question, and the header's seam index is current. Commit the inventory alone (`docs: draft behaviour inventory for <seam>`) on a branch; the draft changes no code and no test.
 
 ## Confirm
 
@@ -75,7 +76,7 @@ A live exchange with the ATOM's maintainer, **one seam per exchange**. The maint
 1. Present the seam: its scope paragraph, then each open question one at a time with its options, then the rest of the seam's entries as a numbered list for one batch answer (confirm all, or name the ones to change).
 2. Apply each answer:
    - **Intended as written** → `confirmed`.
-   - **Intended differently** → rewrite the entry with *Today* and *Intended* (maintainer, date), file a bug ticket in the ATOM's tracker per its `docs/agents/issue-tracker.md` (title: the entry id and the gap; body: the entry text, today vs intended, how to reproduce from the probe), and set `disputed: <link>`. A disputed entry gets no skipped or red test: its fix starts with `/tdd` from the entry.
+   - **Intended differently** → rewrite the entry with *Today* and *Intended* (maintainer, date), file a bug ticket in the ATOM's tracker per its `docs/agents/issue-tracker.md` (title: the entry id and the gap; body: the entry text, today vs intended, how to reproduce from the probe, and "Check before releasing:" with every caller from Draft step 3 that relies on today's behaviour), and set `disputed: <link>`. A disputed entry gets no skipped or red test: its fix starts with `/tdd` from the entry.
    - **Behaviour to drop** → `disputed` with *Intended*: drop, and a ticket; the entry is deleted in the same commit that deletes the code.
    - **Depends on a customer** → stays `proposed (asked <who>, <where>)`; ask there and move on.
    - **Optional integration kind** → record the kind the maintainer chooses; kind A and B moves become execution tickets released as a pair (ADR 0014).
@@ -97,6 +98,15 @@ Body:
 ```
 
 Uncovered non-critical entries stay in the inventory as backlog, with no ticket. Create the tickets in the ATOM's tracker when the maintainer says Phase B of this ATOM starts; until then the proposals are the output.
+
+## After a fix
+
+When `/tdd` lands a disputed entry's fix, the same commit rewrites the entry as plain given/when/then (no *Today* / *Intended*), ending with "Fixed in <version> (<ticket>): before it, <old behaviour>.", and sets it `confirmed` with its test file. A dropped behaviour's entries are deleted with the code, and the seam paragraph names the removal and says the ids are not reused. Edit entries with `scripts/entry.py` (in this skill's base directory), run from the ATOM's root:
+
+```bash
+python3 <skill dir>/scripts/entry.py confirm SET-027 test/setting_model_test.rb < paragraph.md
+python3 <skill dir>/scripts/entry.py delete SET-016 SET-017
+```
 
 ## New behaviour
 

@@ -1,6 +1,6 @@
 {
   "name": "thecore-skills",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Thecore skills: the Behaviour inventory flow of the ATOM test standard (ADR 0013).",
   "author": {
     "name": "Gabriele Tassoni",
