@@ -1,34 +1,64 @@
-# Authentication Integrations
+# Authentication
 
-**Thecore** ships with a layered authentication system built on [Devise](https://github.com/heartcombo/devise). The base layer provides local (database-backed) authentication. On top of that, three optional integrations can be enabled independently:
+How a **Thecore** application signs people in, and how to turn on each way of doing it. Everything here comes from the `thecore_auth_commons` ATOM (release line 3, version 3.15.0), with the sign-in pages from `thecore_ui_commons` and the API login from `model_driven_api`. The behaviour described is the one confirmed in `thecore_auth_commons`' [Behaviour inventory](https://github.com/gabrieletassoni/thecore_auth_commons/blob/release/3/docs/BEHAVIOUR_INVENTORY.md) (ids `AUTH-…`); where a confirmed change is still open, a **Changing** note links its ticket.
 
-| Integration | Activation mechanism |
-|---|---|
-| LDAP / Active Directory | Add one or more records in the `ldap_servers` table (via Rails Admin) |
-| Google OAuth2 | Set `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` environment variables |
-| Microsoft Entra ID (Azure AD) | Set `ENTRA_CLIENT_ID` + `ENTRA_CLIENT_SECRET` + `ENTRA_TENANT_ID` environment variables |
+| Method | Always on? | How to turn it on |
+|---|---|---|
+| [Local password](#1-local-password) | yes | nothing to do: the first admin is seeded |
+| [LDAP / Active Directory](#2-ldap--active-directory) | no | add a row to **LDAP Servers** in RailsAdmin (no env var) |
+| [Google](#3-google) | no | `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` |
+| [Microsoft Entra ID](#4-microsoft-entra-id) | no | `ENTRA_CLIENT_ID` + `ENTRA_CLIENT_SECRET` + `ENTRA_TENANT_ID` |
+| [Email one-time code](#6-email-one-time-code-otp) | no | code in the host app (an eligibility rule) |
 
-All three can coexist. The login page automatically shows only the buttons/flows that are currently configured.
+All of them share the `users` table, the [locked flag](#locked-users) and the [failed-login limit](#7-failed-login-limit). What a signed-in user may do comes from roles and permissions, not from how they signed in (see [Roles and permissions](#roles-and-permissions)).
+
+Related: [REST_API.md](REST_API.md) (JWT login and tokens), [GUIDE.md](GUIDE.md).
 
 ---
 
-## 1. Local Authentication (always active)
+## 1. Local password
 
-Every Thecore application includes local authentication out of the box via Devise `database_authenticatable`. Users are stored in the `users` table with a hashed password.
+Devise `database_authenticatable` on the `users` table, always active.
 
-**Password policy** (enforced by the `User` model):
+### Sign-in form
 
-| Rule | Default | Override |
-|---|---|---|
-| Minimum length | 8 characters | `MIN_PASSWORD_LENGTH` env var |
-| Maximum length | 128 characters | — |
-| Must contain | ≥1 uppercase, ≥1 lowercase, ≥1 digit, ≥1 special character | — |
+`POST /users/sign_in` (the form of `thecore_ui_commons`):
 
-**Session timeout** defaults to 31 minutes and is configurable via:
+- right email and password → redirect to the app, "Signed in successfully.";
+- wrong password, blank password, unknown email, or a [locked user](#locked-users) → `401`, the form again, "Invalid credentials or password." (the same answer in every case, so it never tells whether an account exists);
+- when the local password is refused, [LDAP](#2-ldap--active-directory) is tried, if any server is configured.
 
-```bash
-SESSION_TIMEOUT_IN_MINUTES=60
-```
+The email is matched in any letter case and with surrounding spaces ignored: the host's `config/initializers/devise.rb` must keep `case_insensitive_keys = [:email]` and `strip_whitespace_keys = [:email]` (every Thecore host does). "Remember me" sets a remember cookie.
+
+### Password and email rules
+
+| Rule | Value |
+|---|---|
+| Length | `MIN_PASSWORD_LENGTH` (default 8) to 128 characters |
+| Content | at least one uppercase letter, one lowercase letter, one digit and one other character (`Abcdef1!` passes) |
+| Confirmation | required when a user is created |
+| Email | required, unique in any letter case, `name@domain.tld` with a letters-only TLD of 2+ (`a@b.co` yes, `a@localhost` no) |
+
+### Session timeout
+
+An idle web session ends after `SESSION_TIMEOUT_IN_MINUTES` (default **31**).
+
+### First admin
+
+`bundle exec rails thecore:db:seed` creates `admin@<BASE_DOMAIN>` (`BASE_DOMAIN` default `example.com`) **only when no admin exists**:
+
+- password = `ADMIN_PASSWORD` when set;
+- otherwise a random password written to `storage/admin_initial_password` (mode `0600`), never to the log. Read it once, sign in, change it, delete the file. An existing file is never overwritten: while it is there the admin is not created again;
+- a non-admin user already holding that email is left alone (the log says why).
+
+Never put `ADMIN_PASSWORD` in a committed env file.
+
+### Locked users
+
+Set **Locked** on a user in RailsAdmin. A locked user is refused everywhere, with the same words as a wrong password: the sign-in form, LDAP, Google, Entra ID, the API login, every API request with a JWT, ActionCable, and an already open session (signed out at its next request).
+
+There must always be one admin: removing the admin flag from the only admin is refused.
+**Changing**: locking or destroying the last admin will be refused too ([#28](https://github.com/gabrieletassoni/thecore_auth_commons/issues/28), [#29](https://github.com/gabrieletassoni/thecore_auth_commons/issues/29)).
 
 ---
 
@@ -36,136 +66,112 @@ SESSION_TIMEOUT_IN_MINUTES=60
 
 ### How it works
 
-Authentication is attempted in two steps:
+When the local password is refused and the password is not blank, every LDAP server is tried in ascending **Priority**:
 
-1. Devise checks the local database first.
-2. If local auth fails, `Ldap::Authenticator` iterates through all configured LDAP servers (ordered by `priority`) and tries to bind with the supplied credentials.
+1. bind as the server's admin user;
+2. search **Base DN** for an entry whose **Auth field** equals the typed email;
+3. bind as that entry with the typed password;
+4. the first server where this works signs the user in.
 
-If any LDAP server accepts the bind, the user is signed in. The corresponding `users` row is created or updated automatically, and `auth_source` is set to the LDAP server's identifier.
+The user row is then found by email or created (random local password, no admin), its **auth source** becomes `ldap <server id>`, the name fields are copied (see the table) and the LDAP groups become roles (see [Groups and roles](#groups-and-roles)). A local user whose email is also in LDAP can sign in with either password.
 
-LDAP users can also be bulk-imported and kept in sync via a background job or a rake task (see [Sync](#ldap-user-sync) below).
+### Turning it on
 
-### Enabling LDAP
+No environment variable. In RailsAdmin open **Settings → LDAP Servers** and add a server; use **Test connection** on it to check the admin bind, and optionally a user's credentials (it shows the attributes LDAP returns: useful to choose the field names below).
 
-No environment variables are needed. LDAP is enabled **by adding rows to the `ldap_servers` table** through the Rails Admin interface (`/admin/ldap_server`).
+| Field | Default | Meaning |
+|---|---|---|
+| Host | required | hostname or IP |
+| Port | `389` | `636` for LDAPS |
+| Base DN | required | where users are searched, e.g. `DC=company,DC=com` |
+| Admin user | | DN or UPN of the service account used to search |
+| Admin password | | its password: **write-only** (never shown, never in API answers; leave it blank in the form to keep the stored one) |
+| Use SSL | `false` | LDAPS: see [Transport security](#transport-security) |
+| Auth field | `userPrincipalName` | the LDAP attribute compared with the typed email (`mail` is common too) |
+| Priority | `1` | lower is tried first |
+| Name, Surname, Phone, Code | | names of the **LDAP attributes** copied into the user's `name`, `surname`, `phone`, `code`, when the host's `users` table has those columns (e.g. `givenName`, `sn`, `telephoneNumber`, `employeeID`); a blank field leaves the column alone |
 
-### `ldap_servers` table reference
+Typical Active Directory server:
 
-| Column | Type | Default | Description |
-|---|---|---|---|
-| `host` | string | — | Hostname or IP of the LDAP/AD server |
-| `port` | integer | `389` | Port (use `636` for LDAPS) |
-| `base_dn` | string | — | Base Distinguished Name for searches, e.g. `DC=company,DC=com` |
-| `admin_user` | string | — | DN or UPN of the service account used for admin binds |
-| `admin_password` | string | — | Password for the service account |
-| `use_ssl` | boolean | `false` | Enable LDAPS (TLS). Set to `true` when `port` is `636` |
-| `auth_field` | string | `userPrincipalName` | LDAP attribute matched against the login email |
-| `priority` | integer | `1` | Lower value = tried first when multiple servers are configured |
-| `name` | string | — | LDAP attribute to read for the user's first name |
-| `surname` | string | — | LDAP attribute to read for the user's last name |
-| `phone` | string | — | LDAP attribute to read for the user's phone number |
-| `code` | string | — | Arbitrary identifier for this server (used as `auth_source` value) |
-
-### Typical Active Directory configuration
-
-| Field | Example value |
+| Field | Value |
 |---|---|
-| `host` | `ad.company.com` |
-| `port` | `389` (or `636` + `use_ssl: true`) |
-| `base_dn` | `DC=company,DC=com` |
-| `admin_user` | `svc-thecore@company.com` |
-| `auth_field` | `userPrincipalName` |
-| `name` | `givenName` |
-| `surname` | `sn` |
+| Host | `dc1.company.local` |
+| Port | `389` (or `636` with Use SSL) |
+| Base DN | `DC=company,DC=local` |
+| Admin user | `svc-thecore@company.local` |
+| Auth field | `userPrincipalName` |
+| Name / Surname | `givenName` / `sn` |
 
-### Role mapping from LDAP groups
+Several servers (a primary and a replica, or two domains) are tried in Priority order.
+**Changing**: servers with the same priority will be tried in id order, and port, priority and auth field will be validated ([#44](https://github.com/gabrieletassoni/thecore_auth_commons/issues/44)); an unreachable server will be skipped instead of making the sign-in fail with an error ([#32](https://github.com/gabrieletassoni/thecore_auth_commons/issues/32)).
 
-During import/sync, group membership is read from the LDAP directory and mapped to Thecore roles:
+### Transport security
 
-- Members of **Domain Admins** or **Administrators** LDAP groups are granted `admin: true`.
-- All other groups are matched by name to existing Thecore `Role` records and assigned accordingly.
+Today **Use SSL** means LDAPS **without checking the server certificate**, and without it the admin and user passwords travel in clear: use LDAPS on any network you don't fully trust.
+**Changing** ([#43](https://github.com/gabrieletassoni/thecore_auth_commons/issues/43)): each server will choose one of plain LDAP, LDAPS without verification, LDAPS verified against the customer's own CA (its PEM stored on the server), LDAPS verified against the system CAs. Existing servers keep today's behaviour until changed. The admin password will be encrypted in the database ([#46](https://github.com/gabrieletassoni/thecore_auth_commons/issues/46)).
 
-Roles that no longer appear in the LDAP response are removed from the user on the next sync.
+### Groups and roles
 
-### LDAP user sync
+At every LDAP sign-in and import, each group in the entry's `memberOf` becomes a role named after the group's CN (`CN=Supervisors,OU=Groups,DC=company,DC=local` → `Supervisors`), created if missing, and is linked to the user. Membership of `Administrators`, `Domain Admins`, `Schema Admins`, `Enterprise Admins`, `admins` or `administrators` makes the user admin.
 
-**Rake task** (run manually or from a cron job):
+Today nothing is ever taken away: a user who leaves a group keeps the role and the admin flag; remove them by hand.
+**Changing** ([#34](https://github.com/gabrieletassoni/thecore_auth_commons/issues/34)): roles and admin given by LDAP will follow the groups; roles assigned by hand will stay. A group whose name differs from an existing role only in letter case will reuse that role ([#35](https://github.com/gabrieletassoni/thecore_auth_commons/issues/35)).
+
+### Importing users in bulk
 
 ```bash
-bundle exec rake ldap:sync_users
+bundle exec rails ldap:sync_users
 ```
 
-**Background job** (enqueue from Rails console or scheduler):
+or enqueue `BackgroundLdapImportJob.perform_later` (it runs on the installation's `_default` queue: watch it in Mission Control at `/jobs`). Every entry of every server that has the Auth field is created or updated as at sign-in (groups included). Nothing schedules it today.
+**Changing**: a `cron_for_background_ldap_import_job` setting (off by default) and a RailsAdmin action to run it now ([#48](https://github.com/gabrieletassoni/thecore_auth_commons/issues/48)); users gone from LDAP or disabled in AD will be locked ([#50](https://github.com/gabrieletassoni/thecore_auth_commons/issues/50)); paged searches for directories over 1000 entries ([#51](https://github.com/gabrieletassoni/thecore_auth_commons/issues/51)).
 
-```ruby
-BackgroundLdapImportJob.perform_later
-```
+### Removing a server
 
-The job calls `ThecoreAuthCommons.import_ldap_users_task`, which:
-
-1. Connects to each LDAP server using the admin credentials.
-2. Searches all users matching the configured attribute filters.
-3. Creates or updates matching `users` rows (email is the unique key).
-4. Assigns roles based on group membership.
-5. Preserves active sessions — existing signed-in users are not invalidated.
-
-### Multiple LDAP servers
-
-Add one row per server. Servers are tried in ascending `priority` order during both interactive login and batch import. This allows cascading from a primary DC to a fallback replica.
+Its users stay, with their roles, and become local users (`auth source` `local`): to sign in again they need a local password set by an admin.
 
 ---
 
-## 3. Google OAuth2
+## 3. Google
 
-### How it works
+### Turning it on
 
-When the environment variables are present, an **"Sign in with Google"** button appears on the login page. Clicking it redirects the user to Google's consent screen. On return, Thecore's `OmniauthCallbacksController#google` handler:
-
-1. Extracts the user's email, first name, and last name from the OAuth payload.
-2. Looks up or creates a local `users` row.
-3. Signs the user in if they are not locked.
-
-### Enabling Google OAuth2
-
-Set the following environment variables **before starting the Rails server**:
+Set both, then restart the app (they are read at boot):
 
 ```bash
 GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-client-secret
 ```
 
-If either variable is missing or empty, the Google OAuth flow is completely disabled — no button is shown and the OmniAuth route is not registered.
+With either missing, Google is off: no button, no route.
 
-### Google Cloud Console setup
+In [Google Cloud Console](https://console.cloud.google.com) → **APIs & Services** → **Credentials**, create an **OAuth client ID** of type **Web application** and add this **Authorized redirect URI**:
 
-1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services** → **Credentials**.
-2. Create an **OAuth 2.0 Client ID** of type **Web application**.
-3. Add your application's callback URL to **Authorized redirect URIs**:
-   ```
-   https://yourapp.example.com/users/auth/google_oauth2/callback
-   ```
-4. Copy the **Client ID** and **Client secret** into the environment variables above.
+```
+https://yourapp.example.com/users/auth/google/callback
+```
 
-### OmniAuth settings (applied automatically)
+(`/users/auth/google/callback`, not `google_oauth2`: the provider is registered under the name `google`.) Under a `RAILS_RELATIVE_URL_ROOT`, put the prefix in front.
 
-| Setting | Value |
-|---|---|
-| Scope | `email,profile` |
-| Prompt | `select_account` (always shows account picker) |
-| Access type | `online` (no refresh tokens) |
-| Allowed request methods | POST only, with the CSRF token (thecore_auth_commons 3.8.3+; Devise's button does this) |
+### What happens
+
+The sign-in page shows "Sign in with Google" (a button: the flow starts only with a POST carrying the CSRF token). Google returns the account's **verified** email:
+
+- a user with that email (any letter case) signs in; only their name and surname are updated, password, admin flag and auth source stay;
+- no user with that email: one is created (random password, auth source `google`, no admin, **no role**: it can sign in but do nothing until an admin gives it a role) and signed in;
+- a locked user is refused.
+
+**Changing** ([#39](https://github.com/gabrieletassoni/thecore_auth_commons/issues/39)): today any Google account creates a user. After the fix a user is created only for the domains in `OAUTH_ALLOWED_DOMAINS` (comma-separated); with it unset, only existing users can sign in with Google. Refusals will show a translated generic message ([#41](https://github.com/gabrieletassoni/thecore_auth_commons/issues/41)).
+
+Settings applied by the gem: scope `email,profile`, prompt `select_account`, access type `online`.
 
 ---
 
-## 4. Microsoft Entra ID (Azure AD)
+## 4. Microsoft Entra ID
 
-### How it works
+### Turning it on
 
-When the three Entra ID environment variables are present, a **"Sign in with Microsoft"** button appears on the login page. The flow uses the `omniauth-microsoft_graph_mailer` strategy (OpenID Connect / Microsoft Graph). On callback, `OmniauthCallbacksController#microsoft` runs the same lookup-or-create logic as the Google flow.
-
-### Enabling Entra ID
-
-Set all three variables **before starting the Rails server**:
+Set all three, then restart:
 
 ```bash
 ENTRA_CLIENT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
@@ -173,80 +179,116 @@ ENTRA_CLIENT_SECRET=your-client-secret
 ENTRA_TENANT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
-If any of the three is missing or empty, the Entra ID flow is completely disabled.
+With any of them missing, Entra ID is off.
 
-### Azure Portal setup
+In the [Azure portal](https://portal.azure.com) → **Microsoft Entra ID** → **App registrations** → **New registration**:
 
-1. Go to [portal.azure.com](https://portal.azure.com) → **Microsoft Entra ID** → **App registrations** → **New registration**.
-2. Set the **Redirect URI** (Web platform):
+1. **Supported account types**: this organizational directory only (single tenant), and put that **Directory (tenant) ID** in `ENTRA_TENANT_ID`. Don't use `common` or `organizations`: users are matched by email (see below).
+2. **Redirect URI** (Web):
    ```
-   https://yourapp.example.com/users/auth/entra_id/callback
+   https://yourapp.example.com/users/auth/microsoft/callback
    ```
-3. Under **Certificates & secrets**, create a new **Client secret** and copy the value immediately.
-4. From the **Overview** page, copy the **Application (client) ID** → `ENTRA_CLIENT_ID` and the **Directory (tenant) ID** → `ENTRA_TENANT_ID`.
-5. Under **API permissions**, ensure `openid`, `profile`, `email`, and `User.Read` (Microsoft Graph, Delegated) are granted.
+3. **Certificates & secrets** → new client secret → `ENTRA_CLIENT_SECRET` (copy the value at once).
+4. **Overview** → Application (client) ID → `ENTRA_CLIENT_ID`.
+5. **API permissions**: Microsoft Graph, delegated `openid`, `profile`, `email`, `User.Read`.
 
-### OmniAuth settings (applied automatically)
+### What happens
 
-| Setting | Value |
-|---|---|
-| Scope | `openid profile email User.Read` |
-| Response type | `code` |
-| Allowed request methods | POST only, with the CSRF token (thecore_auth_commons 3.8.3+; Devise's button does this) |
+As for [Google](#what-happens): "Sign in with Microsoft", existing users sign in, unknown emails get a new user with auth source `entra_id` and no role, locked users are refused. The strategy is `omniauth-entra-id` (scope `openid profile email User.Read`, response type `code`).
+
+The user is matched by the token's `email` claim, which Microsoft advises against ([why](https://learn.microsoft.com/en-us/entra/identity-platform/migrate-off-email-claim-authorization)): hence single tenant only.
+**Changing** ([#40](https://github.com/gabrieletassoni/thecore_auth_commons/issues/40)): the Entra user id will be stored at the first sign-in and used afterwards; [#39](https://github.com/gabrieletassoni/thecore_auth_commons/issues/39) (allowed domains) applies to Entra ID too.
 
 ---
 
-## 5. How the integrations interact
+## 5. API login
 
-All four authentication methods share the same `users` table. The `auth_source` column records how a user was last authenticated:
-
-| Value | Meaning |
-|---|---|
-| `local` | Created or last authenticated via Devise local login |
-| `google` | Authenticated via Google OAuth2 |
-| `entra_id` | Authenticated via Microsoft Entra ID |
-| _(ldap server code)_ | Authenticated or imported via LDAP (value equals the `code` field of the matching `ldap_servers` row) |
-
-A user can only be active through one auth source at a time. If a user exists locally and later signs in via OAuth, the record is updated but no duplicate is created.
-
-### Precedence during login
-
-1. **Local Devise** — checked first on every login attempt.
-2. **LDAP** — checked only if local auth fails; servers are tried in priority order.
-3. **Google / Entra ID** — separate button flows, never fall through to local or LDAP.
+`POST /api/v2/authenticate` (model_driven_api) checks the local password, then LDAP, exactly as the form, refuses a locked user, and returns a JWT: see [REST_API.md](REST_API.md). Its failures count toward the [failed-login limit](#7-failed-login-limit).
 
 ---
 
-## 6. Environment variable quick reference
+## 6. Email one-time code (OTP)
+
+For people who have no password (e.g. a customer's contact): a 6-digit code emailed to them. The gem provides `OtpChallenge`; the host app decides who may get a code, sends the email and opens the session.
+
+```ruby
+# config/initializers/otp.rb (host app): who may receive a code. Return the record the code is
+# for, or nil (nobody gets a code: the default).
+ThecoreAuthCommons.otp_eligibility = ->(email:, **context) { Contact.find_by(email: email) }
+```
+
+- `OtpChallenge.issue(email:, **context)` → a challenge whose `otp` the host emails at once (only its digest is stored), or `nil` (answer a generic refusal);
+- valid 5 minutes, single use, 3 wrong codes block it, a new code replaces the older ones;
+- at most `ThecoreAuthCommons.otp_request_limit` codes (default 3) per email per `otp_request_window` (default 30 minutes): beyond it `OtpChallenge::RequestsExceeded` with `retry_after`;
+- an email that could not be sent: `challenge.discard`;
+- `OtpChallenge.verify(email:, otp:)` → `[:ok, subject]`, `[:otp_invalid, nil]`, `[:otp_expired, nil]` or `[:otp_attempts_exceeded, nil]`; on `:ok` open the session (e.g. model_driven_api's subject sessions).
+
+---
+
+## 7. Failed-login limit
+
+After `THECORE_LOGIN_FAILURES_PER_MINUTE` (default **20**; `0` turns it off) failed logins from one IP address within the current minute, every login attempt from that IP answers `429` with `Retry-After` until the minute ends, even with the right password. Watched: `POST /users/sign_in`, `POST /api/v<N>/authenticate`, the `/users/auth/<provider>/callback` routes. Successful logins never count, so offices behind one NAT are not affected.
+
+Behind a reverse proxy the client's address is read from `X-Forwarded-For` only when the proxy is trusted: Rails' private ranges by default, otherwise set `config.action_dispatch.trusted_proxies`. Counters live in memory (one app process per installation) and reset on restart.
+**Changing** ([#53](https://github.com/gabrieletassoni/thecore_auth_commons/issues/53)): the API OAuth callbacks and paths under a `RAILS_RELATIVE_URL_ROOT` will be watched too; the message will be translated.
+
+---
+
+## 8. How the methods fit together
+
+The `auth_source` column says where a user came from:
+
+| Value | Set when |
+|---|---|
+| `local` | created in RailsAdmin or by the seed; also users of a removed LDAP server |
+| `ldap <id>` | created, or signed in, through the LDAP server with that id |
+| `google` | created by a Google sign-in |
+| `entra_id` | created by an Entra ID sign-in |
+
+An OAuth sign-in never changes an existing user's auth source; an LDAP sign-in does. There is one user per email: the same person may use several methods.
+
+Order on the sign-in form: local password, then LDAP servers by priority. Google and Entra ID are separate buttons and never fall back to the password.
+
+### Roles and permissions
+
+A new LDAP, Google or Entra ID user has no permission until it has a role. An admin gives roles in RailsAdmin (**Users** or **Roles**); each role carries permissions (`can`/`cannot` + action + model). Admins can do everything except what the installed ATOMs forbid. Details: `thecore_auth_commons`' `docs/agents/authorization.md`.
+
+---
+
+## 9. Environment variables
 
 ```bash
-# Session
-SESSION_TIMEOUT_IN_MINUTES=30   # optional, default 30
-MIN_PASSWORD_LENGTH=8            # optional, default 8
+# Local password and sessions
+MIN_PASSWORD_LENGTH=8                 # optional, default 8
+SESSION_TIMEOUT_IN_MINUTES=31         # optional, default 31
+BASE_DOMAIN=company.com               # first admin = admin@<BASE_DOMAIN>, default example.com
+ADMIN_PASSWORD=                       # optional, first admin's password (else storage/admin_initial_password)
 
-# Google OAuth2 (both required to enable)
+# Failed-login limit
+THECORE_LOGIN_FAILURES_PER_MINUTE=20  # optional, default 20, 0 = off
+
+# Google (both required)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 
-# Microsoft Entra ID (all three required to enable)
+# Microsoft Entra ID (all three required)
 ENTRA_CLIENT_ID=
 ENTRA_CLIENT_SECRET=
 ENTRA_TENANT_ID=
 ```
 
-LDAP is configured entirely in the database — no environment variables required.
+LDAP needs none: it lives in the `ldap_servers` table.
 
 ---
 
-## 7. Gem dependencies
+## 10. Gems
 
-The `thecore_auth_commons` gem includes all required dependencies:
+`thecore_auth_commons` brings them all:
 
 | Gem | Purpose |
 |---|---|
-| `devise` | Core authentication framework |
-| `omniauth` | OAuth2 middleware |
-| `omniauth-google-oauth2` | Google provider strategy |
-| `omniauth-microsoft_graph_mailer` | Entra ID / Microsoft Graph strategy |
-| `net-ldap` | LDAP protocol client |
-| `cancancan` | Role-based access control (RBAC) |
+| `devise` (>= 5.0.4) | sessions, local passwords, timeout, remember me |
+| `omniauth`, `omniauth-google-oauth2`, `omniauth-entra-id` | Google and Entra ID |
+| `net-ldap` | LDAP |
+| `bcrypt` | password and OTP digests |
+| `cancancan` | roles and permissions |
