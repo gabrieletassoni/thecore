@@ -1,6 +1,6 @@
 # Authentication
 
-How a **Thecore** application signs people in, and how to turn on each way of doing it. Everything here comes from the `thecore_auth_commons` ATOM (release line 3, version 3.16.0, with thecore_ui_rails_admin 3.12.0: update them together), with the sign-in pages from `thecore_ui_commons` and the API login from `model_driven_api`. The behaviour described is the one confirmed in `thecore_auth_commons`' [Behaviour inventory](https://github.com/gabrieletassoni/thecore_auth_commons/blob/release/3/docs/BEHAVIOUR_INVENTORY.md) (ids `AUTH-…`).
+How a **Thecore** application signs people in, and how to turn on each way of doing it. Everything here comes from the `thecore_auth_commons` ATOM (release line 3, version 3.17.0, with thecore_ui_rails_admin 3.13.0: update them together), with the sign-in pages from `thecore_ui_commons` and the API login from `model_driven_api`. The behaviour described is the one confirmed in `thecore_auth_commons`' [Behaviour inventory](https://github.com/gabrieletassoni/thecore_auth_commons/blob/release/3/docs/BEHAVIOUR_INVENTORY.md) (ids `AUTH-…`).
 
 | Method | Always on? | How to turn it on |
 |---|---|---|
@@ -267,7 +267,7 @@ Order on the sign-in form: local password, then LDAP servers by priority. Google
 
 ### Roles and permissions
 
-A new LDAP, Google or Entra ID user has no permission until it has a role. An admin gives roles in RailsAdmin (**Users** or **Roles**); each role carries permissions (`can`/`cannot` + action + model). Admins can do everything except what the installed ATOMs forbid. Details: `thecore_auth_commons`' `docs/agents/authorization.md`.
+A new LDAP, Google or Entra ID user has no permission until it has a role. An admin gives roles in RailsAdmin (**Users** or **Roles**); each role carries permissions (`can`/`cannot` + action + model). Admins can do everything except what the installed ATOMs forbid. **Log tables** (every model whose name ends in `Log`: import, integration, export, system logs…) are for admins only, in RailsAdmin and through the API, whatever a role grants (thecore_auth_commons 3.17.0). Details: `thecore_auth_commons`' `docs/agents/authorization.md`.
 
 ---
 
