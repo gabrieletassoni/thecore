@@ -257,27 +257,78 @@ A new LDAP, Google or Entra ID user has no permission until it has a role. An ad
 
 ## 9. Environment variables
 
+Set them in the installation's environment (the app container's env file), then restart the app: every one of them is read when the app boots, unless the table says otherwise. Secrets (`*_SECRET`, `ADMIN_PASSWORD`, `SECRET_KEY_BASE*`) never go in a committed file. LDAP has no variable: its servers live in the `ldap_servers` table ([section 2](#2-ldap--active-directory)).
+
+### Local password and sessions
+
+| Variable | Default | Effect | From |
+|---|---|---|---|
+| `MIN_PASSWORD_LENGTH` | `8` | minimum password length (maximum is always 128) | thecore_auth_commons |
+| `SESSION_TIMEOUT_IN_MINUTES` | `31` | an idle web session ends after this; it is also the lifetime of an API token (JWT) and of an OTP subject session | thecore_auth_commons, model_driven_api |
+| `BASE_DOMAIN` | `example.com` | the first admin is `admin@<BASE_DOMAIN>` (read by the seed) | thecore_auth_commons |
+| `ADMIN_PASSWORD` | unset | the first admin's password, read by the seed only when no admin exists; unset → a random one in `storage/admin_initial_password` | thecore_auth_commons |
+| `RAILS_RELATIVE_URL_ROOT` | `/` | prefix of every sign-in route (`/<prefix>/users/sign_in`, OAuth callbacks): put it in the redirect URIs too | thecore_ui_commons, model_driven_api |
+
+### API tokens (JWT)
+
+| Variable | Default | Effect | From |
+|---|---|---|---|
+| `SECRET_KEY_BASE` | required | signs the API tokens (and Rails' cookies) | Rails, model_driven_api |
+| `SECRET_KEY_BASE_PREVIOUS` + `SECRET_KEY_BASE_PREVIOUS_EXPIRES_AT` | unset | after rotating `SECRET_KEY_BASE`, tokens signed with the previous key stay valid until that ISO 8601 time, so app users don't have to log in again; ignored without the expiry | model_driven_api |
+| `ALLOW_MULTISESSIONS` | unset (several sessions allowed) | `false`: a new login invalidates the user's older API tokens (one session per user) | model_driven_api |
+
+### Failed-login limit
+
+| Variable | Default | Effect | From |
+|---|---|---|---|
+| `THECORE_LOGIN_FAILURES_PER_MINUTE` | `20` | failed logins per IP per minute before `429`; `0` turns the limit off; a negative or non-numeric value means `20`. Read at every login attempt | thecore_auth_commons |
+
+### Google
+
+| Variable | Default | Effect | From |
+|---|---|---|---|
+| `GOOGLE_CLIENT_ID` | unset | with the secret: turns Google on | thecore_auth_commons |
+| `GOOGLE_CLIENT_SECRET` | unset | with the id: turns Google on | thecore_auth_commons |
+
+### Microsoft Entra ID
+
+| Variable | Default | Effect | From |
+|---|---|---|---|
+| `ENTRA_CLIENT_ID` | unset | all three: turn Entra ID on | thecore_auth_commons |
+| `ENTRA_CLIENT_SECRET` | unset | | thecore_auth_commons |
+| `ENTRA_TENANT_ID` | unset | your directory (tenant) id: single tenant, never `common` or `organizations` | thecore_auth_commons |
+
+### Coming
+
+| Variable | Effect | Ticket |
+|---|---|---|
+| `OAUTH_ALLOWED_DOMAINS` | comma-separated email domains for which Google and Entra ID may create a user; unset → only existing users sign in through OAuth | [thecore_auth_commons#39](https://github.com/gabrieletassoni/thecore_auth_commons/issues/39) |
+
+### Example
+
 ```bash
 # Local password and sessions
-MIN_PASSWORD_LENGTH=8                 # optional, default 8
-SESSION_TIMEOUT_IN_MINUTES=31         # optional, default 31
-BASE_DOMAIN=company.com               # first admin = admin@<BASE_DOMAIN>, default example.com
-ADMIN_PASSWORD=                       # optional, first admin's password (else storage/admin_initial_password)
+MIN_PASSWORD_LENGTH=10
+SESSION_TIMEOUT_IN_MINUTES=60
+BASE_DOMAIN=company.com
+# ADMIN_PASSWORD=...                  # only for the first seed; prefer the generated file
+
+# API tokens
+# SECRET_KEY_BASE=...                 # set by the installer, never in a committed file
+ALLOW_MULTISESSIONS=false
 
 # Failed-login limit
-THECORE_LOGIN_FAILURES_PER_MINUTE=20  # optional, default 20, 0 = off
+THECORE_LOGIN_FAILURES_PER_MINUTE=20
 
-# Google (both required)
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
+# Google (both)
+GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=...
 
-# Microsoft Entra ID (all three required)
-ENTRA_CLIENT_ID=
-ENTRA_CLIENT_SECRET=
-ENTRA_TENANT_ID=
+# Microsoft Entra ID (all three)
+ENTRA_CLIENT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+ENTRA_CLIENT_SECRET=...
+ENTRA_TENANT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
-
-LDAP needs none: it lives in the `ldap_servers` table.
 
 ---
 
