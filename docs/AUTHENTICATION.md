@@ -1,6 +1,6 @@
 # Authentication
 
-How a **Thecore** application signs people in, and how to turn on each way of doing it. Everything here comes from the `thecore_auth_commons` ATOM (release line 3, version 3.15.0), with the sign-in pages from `thecore_ui_commons` and the API login from `model_driven_api`. The behaviour described is the one confirmed in `thecore_auth_commons`' [Behaviour inventory](https://github.com/gabrieletassoni/thecore_auth_commons/blob/release/3/docs/BEHAVIOUR_INVENTORY.md) (ids `AUTH-…`); where a confirmed change is still open, a **Changing** note links its ticket.
+How a **Thecore** application signs people in, and how to turn on each way of doing it. Everything here comes from the `thecore_auth_commons` ATOM (release line 3, version 3.16.0, with thecore_ui_rails_admin 3.12.0: update them together), with the sign-in pages from `thecore_ui_commons` and the API login from `model_driven_api`. The behaviour described is the one confirmed in `thecore_auth_commons`' [Behaviour inventory](https://github.com/gabrieletassoni/thecore_auth_commons/blob/release/3/docs/BEHAVIOUR_INVENTORY.md) (ids `AUTH-…`).
 
 | Method | Always on? | How to turn it on |
 |---|---|---|
@@ -57,8 +57,7 @@ Never put `ADMIN_PASSWORD` in a committed env file.
 
 Set **Locked** on a user in RailsAdmin. A locked user is refused everywhere, with the same words as a wrong password: the sign-in form, LDAP, Google, Entra ID, the API login, every API request with a JWT, ActionCable, and an already open session (signed out at its next request).
 
-There must always be one admin: removing the admin flag from the only admin is refused.
-**Changing**: locking or destroying the last admin will be refused too ([#28](https://github.com/gabrieletassoni/thecore_auth_commons/issues/28), [#29](https://github.com/gabrieletassoni/thecore_auth_commons/issues/29)).
+There must always be one usable admin: removing the admin flag from the only admin, locking the last unlocked admin and destroying the last admin are all refused.
 
 ---
 
@@ -68,12 +67,12 @@ There must always be one admin: removing the admin flag from the only admin is r
 
 When the local password is refused and the password is not blank, every LDAP server is tried in ascending **Priority**:
 
-1. bind as the server's admin user;
+1. bind as the server's admin user, over the server's [transport](#transport-security) (a server that can't be reached is skipped with a warning, and the next one tried);
 2. search **Base DN** for an entry whose **Auth field** equals the typed email;
 3. bind as that entry with the typed password;
 4. the first server where this works signs the user in.
 
-The user row is then found by email or created (random local password, no admin), its **auth source** becomes `ldap <server id>`, the name fields are copied (see the table) and the LDAP groups become roles (see [Groups and roles](#groups-and-roles)). A local user whose email is also in LDAP can sign in with either password.
+The user row is then found by email (in any letter case) or created (random local password, no admin), its **auth source** becomes `ldap <server id>`, the name fields are copied (see the table) and the LDAP groups become roles (see [Groups and roles](#groups-and-roles)). A local user whose email is also in LDAP can sign in with either password.
 
 ### Turning it on
 
@@ -82,13 +81,14 @@ No environment variable. In RailsAdmin open **Settings → LDAP Servers** and ad
 | Field | Default | Meaning |
 |---|---|---|
 | Host | required | hostname or IP |
-| Port | `389` | `636` for LDAPS |
+| Port | `389` | 1 to 65535; `636` for LDAPS. Host and Base DN together are unique |
 | Base DN | required | where users are searched, e.g. `DC=company,DC=com` |
 | Admin user | | DN or UPN of the service account used to search |
 | Admin password | | its password: **write-only** (never shown, never in API answers; leave it blank in the form to keep the stored one) |
-| Use SSL | `false` | LDAPS: see [Transport security](#transport-security) |
-| Auth field | `userPrincipalName` | the LDAP attribute compared with the typed email (`mail` is common too) |
-| Priority | `1` | lower is tried first |
+| Transport | `plain` | how to reach the server: see [Transport security](#transport-security) |
+| CA certificate | | the customer's CA (PEM), for the "LDAPS verified with the customer's CA" transport |
+| Auth field | `userPrincipalName` | required: the LDAP attribute compared with the typed email (`mail` is common too) |
+| Priority | `1` | an integer, lower is tried first (same priority: the older server first) |
 | Name, Surname, Phone, Code | | names of the **LDAP attributes** copied into the user's `name`, `surname`, `phone`, `code`, when the host's `users` table has those columns (e.g. `givenName`, `sn`, `telephoneNumber`, `employeeID`); a blank field leaves the column alone |
 
 Typical Active Directory server:
@@ -96,26 +96,37 @@ Typical Active Directory server:
 | Field | Value |
 |---|---|
 | Host | `dc1.company.local` |
-| Port | `389` (or `636` with Use SSL) |
+| Port / Transport | `389` and `LDAP in clear`, or `636` and one of the LDAPS transports |
 | Base DN | `DC=company,DC=local` |
 | Admin user | `svc-thecore@company.local` |
 | Auth field | `userPrincipalName` |
 | Name / Surname | `givenName` / `sn` |
 
-Several servers (a primary and a replica, or two domains) are tried in Priority order.
-**Changing**: servers with the same priority will be tried in id order, and port, priority and auth field will be validated ([#44](https://github.com/gabrieletassoni/thecore_auth_commons/issues/44)); an unreachable server will be skipped instead of making the sign-in fail with an error ([#32](https://github.com/gabrieletassoni/thecore_auth_commons/issues/32)).
+Several servers (a primary and a replica, or two domains) are tried in Priority order. The LDAP log names a server only by id, host and port, never with its password or the user's email.
 
 ### Transport security
 
-Today **Use SSL** means LDAPS **without checking the server certificate**, and without it the admin and user passwords travel in clear: use LDAPS on any network you don't fully trust.
-**Changing** ([#43](https://github.com/gabrieletassoni/thecore_auth_commons/issues/43)): each server will choose one of plain LDAP, LDAPS without verification, LDAPS verified against the customer's own CA (its PEM stored on the server), LDAPS verified against the system CAs. Existing servers keep today's behaviour until changed. The admin password will be encrypted in the database ([#46](https://github.com/gabrieletassoni/thecore_auth_commons/issues/46)).
+Each server chooses its **Transport**:
+
+| Transport | Use it when |
+|---|---|
+| LDAP in clear (e.g. 389) | only on a network you fully trust: admin and user passwords travel in clear |
+| LDAPS, certificate not verified | the server has a self-signed certificate you can't get the CA of (encrypted, but open to a man in the middle) |
+| LDAPS, verified with the customer's CA | the customer's own CA signed the server certificate: paste its PEM in **CA certificate**; the chain and the host name are checked |
+| LDAPS, verified with the system CAs | a public CA signed the certificate; the chain and the host name are checked |
+
+A refused certificate makes that server fail (the next one is tried) and **Test connection** says why (`certificate verify failed`). Servers created before 3.16.0 keep their behaviour: *Use SSL* on became "LDAPS, certificate not verified", off became "LDAP in clear". API clients that still send only `use_ssl` get that same meaning.
+
+The admin password is **encrypted in the database** with a key derived from `SECRET_KEY_BASE` (or the host's Active Record encryption keys, if it has them). If `SECRET_KEY_BASE` changes, the stored password can't be read: **Test connection** says to type it again, and sign-in and import skip that server until you do.
 
 ### Groups and roles
 
-At every LDAP sign-in and import, each group in the entry's `memberOf` becomes a role named after the group's CN (`CN=Supervisors,OU=Groups,DC=company,DC=local` → `Supervisors`), created if missing, and is linked to the user. Membership of `Administrators`, `Domain Admins`, `Schema Admins`, `Enterprise Admins`, `admins` or `administrators` makes the user admin.
+At every LDAP sign-in and import, each group in the entry's `memberOf` is a role named after the group's CN (`CN=Supervisors,OU=Groups,DC=company,DC=local` → `Supervisors`): an existing role with that name in any letter case, else a new one. Membership of `Administrators`, `Domain Admins`, `Schema Admins`, `Enterprise Admins`, `admins` or `administrators` makes the user admin.
 
-Today nothing is ever taken away: a user who leaves a group keeps the role and the admin flag; remove them by hand.
-**Changing** ([#34](https://github.com/gabrieletassoni/thecore_auth_commons/issues/34)): roles and admin given by LDAP will follow the groups; roles assigned by hand will stay. A group whose name differs from an existing role only in letter case will reuse that role ([#35](https://github.com/gabrieletassoni/thecore_auth_commons/issues/35)).
+Roles and admin follow the groups, but only what LDAP gave:
+
+- a role LDAP linked is removed when the user leaves the group; a role you assigned by hand, or one the user already had before LDAP saw the group, is never removed;
+- admin given by an admin group is taken back when the user is in none; an admin you made by hand is never taken back, and the last admin never is.
 
 ### Importing users in bulk
 
@@ -123,8 +134,11 @@ Today nothing is ever taken away: a user who leaves a group keeps the role and t
 bundle exec rails ldap:sync_users
 ```
 
-or enqueue `BackgroundLdapImportJob.perform_later` (it runs on the installation's `_default` queue: watch it in Mission Control at `/jobs`). Every entry of every server that has the Auth field is created or updated as at sign-in (groups included). Nothing schedules it today.
-**Changing**: a `cron_for_background_ldap_import_job` setting (off by default) and a RailsAdmin action to run it now ([#48](https://github.com/gabrieletassoni/thecore_auth_commons/issues/48)); users gone from LDAP or disabled in AD will be locked ([#50](https://github.com/gabrieletassoni/thecore_auth_commons/issues/50)); paged searches for directories over 1000 entries ([#51](https://github.com/gabrieletassoni/thecore_auth_commons/issues/51)).
+or, in RailsAdmin, **LDAP Servers → Import LDAP users → Import now**; both run `BackgroundLdapImportJob` on the installation's `_default` queue (watch it in Mission Control at `/jobs`). To run it on a schedule, set the setting **schedules → cron_for_background_ldap_import_job** to a cron expression (e.g. `30 2 * * *`); it is created blank, which means off.
+
+Every entry of every server that has the Auth field is created or updated as at sign-in (groups included). The output gives counts per server, never an email. A server that fails is skipped and reported; the job fails only when every server failed. A search that comes back incomplete (e.g. over the server's size limit) counts as a failure for that server.
+
+After a complete search, the server's users it no longer returns, and users whose Active Directory account is disabled, are **locked** (never the last unlocked admin); a disabled account that was never imported is not created. A user the import locked is unlocked when it comes back enabled; a lock you set by hand stays.
 
 ### Removing a server
 
@@ -158,10 +172,12 @@ https://yourapp.example.com/users/auth/google/callback
 The sign-in page shows "Sign in with Google" (a button: the flow starts only with a POST carrying the CSRF token). Google returns the account's **verified** email:
 
 - a user with that email (any letter case) signs in; only their name and surname are updated, password, admin flag and auth source stay;
-- no user with that email: one is created (random password, auth source `google`, no admin, **no role**: it can sign in but do nothing until an admin gives it a role) and signed in;
+- no user with that email: for an allowed domain (below) one is created (random password, auth source `google`, no admin, **no role**: it can sign in but do nothing until an admin gives it a role) and signed in;
 - a locked user is refused.
 
-**Changing** ([#39](https://github.com/gabrieletassoni/thecore_auth_commons/issues/39)): today any Google account creates a user. After the fix a user is created only for the domains in `OAUTH_ALLOWED_DOMAINS` (comma-separated); with it unset, only existing users can sign in with Google. Refusals will show a translated generic message ([#41](https://github.com/gabrieletassoni/thecore_auth_commons/issues/41)).
+A new user is created only when the email's domain is in `OAUTH_ALLOWED_DOMAINS` (comma-separated, any letter case, e.g. `company.com,partner.it`); with it unset, nobody is created and only existing users can sign in with Google. A refusal shows "Your Google account can't sign in here." (translated), never the email.
+
+At the first sign-in the user's Google id is stored on the user; later sign-ins find the user by it, even if the email changed; another Google account with the same email is refused.
 
 Settings applied by the gem: scope `email,profile`, prompt `select_account`, access type `online`.
 
@@ -196,8 +212,8 @@ In the [Azure portal](https://portal.azure.com) → **Microsoft Entra ID** → *
 
 As for [Google](#what-happens): "Sign in with Microsoft", existing users sign in, unknown emails get a new user with auth source `entra_id` and no role, locked users are refused. The strategy is `omniauth-entra-id` (scope `openid profile email User.Read`, response type `code`).
 
-The user is matched by the token's `email` claim, which Microsoft advises against ([why](https://learn.microsoft.com/en-us/entra/identity-platform/migrate-off-email-claim-authorization)): hence single tenant only.
-**Changing** ([#40](https://github.com/gabrieletassoni/thecore_auth_commons/issues/40)): the Entra user id will be stored at the first sign-in and used afterwards; [#39](https://github.com/gabrieletassoni/thecore_auth_commons/issues/39) (allowed domains) applies to Entra ID too.
+At the first sign-in a user is found by the token's `email` claim, which Microsoft advises against relying on ([why](https://learn.microsoft.com/en-us/entra/identity-platform/migrate-off-email-claim-authorization)): hence single tenant only. From then on the stored Entra id is what counts.
+Since 3.16.0 the Entra user id (tenant + object id) is stored at the first sign-in and used afterwards, and `OAUTH_ALLOWED_DOMAINS` applies to Entra ID too.
 
 ---
 
@@ -230,7 +246,7 @@ ThecoreAuthCommons.otp_eligibility = ->(email:, **context) { Contact.find_by(ema
 After `THECORE_LOGIN_FAILURES_PER_MINUTE` (default **20**; `0` turns it off) failed logins from one IP address within the current minute, every login attempt from that IP answers `429` with `Retry-After` until the minute ends, even with the right password. Watched: `POST /users/sign_in`, `POST /api/v<N>/authenticate`, the `/users/auth/<provider>/callback` routes. Successful logins never count, so offices behind one NAT are not affected.
 
 Behind a reverse proxy the client's address is read from `X-Forwarded-For` only when the proxy is trusted: Rails' private ranges by default, otherwise set `config.action_dispatch.trusted_proxies`. Counters live in memory (one app process per installation) and reset on restart.
-**Changing** ([#53](https://github.com/gabrieletassoni/thecore_auth_commons/issues/53)): the API OAuth callbacks and paths under a `RAILS_RELATIVE_URL_ROOT` will be watched too; the message will be translated.
+model_driven_api's OAuth callbacks are watched too, and all paths are matched after the `RAILS_RELATIVE_URL_ROOT` prefix. The `429` message follows the browser's language (English, Italian).
 
 ---
 
@@ -298,11 +314,11 @@ Set them in the installation's environment (the app container's env file), then 
 | `ENTRA_CLIENT_SECRET` | unset | | thecore_auth_commons |
 | `ENTRA_TENANT_ID` | unset | your directory (tenant) id: single tenant, never `common` or `organizations` | thecore_auth_commons |
 
-### Coming
+### Who OAuth creates
 
-| Variable | Effect | Ticket |
-|---|---|---|
-| `OAUTH_ALLOWED_DOMAINS` | comma-separated email domains for which Google and Entra ID may create a user; unset → only existing users sign in through OAuth | [thecore_auth_commons#39](https://github.com/gabrieletassoni/thecore_auth_commons/issues/39) |
+| Variable | Default | Effect | From |
+|---|---|---|---|
+| `OAUTH_ALLOWED_DOMAINS` | unset (nobody) | comma-separated email domains, any letter case, for which Google and Entra ID may create a user; unset → only existing users sign in through OAuth. Read at each sign-in | thecore_auth_commons |
 
 ### Example
 
@@ -319,6 +335,9 @@ ALLOW_MULTISESSIONS=false
 
 # Failed-login limit
 THECORE_LOGIN_FAILURES_PER_MINUTE=20
+
+# Who Google / Entra ID may create (unset = nobody)
+OAUTH_ALLOWED_DOMAINS=company.com
 
 # Google (both)
 GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
