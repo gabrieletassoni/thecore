@@ -64,11 +64,13 @@ The authentication stack is layered (all except Local are optional):
    - Password: 8-128 chars, requires uppercase, lowercase, digit, special char
    - Session timeout: 31 minutes (env: `SESSION_TIMEOUT_IN_MINUTES`)
 
-2. **LDAP/Active Directory** — configured via `ldap_servers` DB table; supports LDAPS (port 636)
+2. **LDAP/Active Directory** — configured via `ldap_servers` DB table (RailsAdmin), tried after a refused local password; `use_ssl` is LDAPS without certificate verification until thecore_auth_commons#43
 
-3. **Google OAuth2** — activated by setting `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`
+3. **Google OAuth2** — activated by setting `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`; redirect URI `/users/auth/google/callback`
 
-4. **Microsoft Entra ID** — activated by setting `ENTRA_CLIENT_ID` + `ENTRA_CLIENT_SECRET` + `ENTRA_TENANT_ID`
+4. **Microsoft Entra ID** — activated by setting `ENTRA_CLIENT_ID` + `ENTRA_CLIENT_SECRET` + `ENTRA_TENANT_ID` (omniauth-entra-id, single tenant); redirect URI `/users/auth/microsoft/callback`
+
+Plus locked users, the first admin seed, email OTP (host eligibility rule) and the per-IP failed-login limit (`THECORE_LOGIN_FAILURES_PER_MINUTE`). `docs/AUTHENTICATION.md` is the how-to for all of them and follows thecore_auth_commons' Behaviour inventory: update it whenever an `AUTH-` entry that it describes changes.
 
 ## REST API Summary
 
