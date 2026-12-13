@@ -1,6 +1,12 @@
 # ActionCable Reference
 
-Thecore uses ActionCable for real-time WebSocket communication. All messages flow through a single channel (`ActivityLogChannel`) and are distinguished by a mandatory `topic` key.
+Thecore uses ActionCable for real-time WebSocket communication, on Solid Cable in the app's own database. Record-change messages flow through `ActivityLogChannel` and are distinguished by a mandatory `topic` key; push notifications have `PushNotificationChannel`; an ATOM with its own console messages has its own channel (`TcpDebugChannel`, …). The frontend contract (connecting, every channel and message) is thecore_backend_commons' `docs/frontend/action-cable.md`.
+
+## Connecting
+
+Connect to `/cable` with the user's JWT in the query (`/cable?token=<jwt>`), or a machine token (thecore-example-overrides): the WebSocket accepts the same machine tokens as REST, stored as `access_token_digest` or legacy `encrypted_access_token` (thecore_backend_commons 3.19.0). A JWT must carry `exp`. A locked user is refused, and their open connections are closed when they are locked.
+
+**Allowed origins** (thecore_backend_commons 3.19.0): the handshake is accepted from the backend's own origin, from clients sending no `Origin` and from `file://`; a page served from another origin (a frontend on its own host, subdomain or port) must be listed in the backend's `ACTION_CABLE_ALLOWED_ORIGINS` (comma-separated exact origins, e.g. `https://app.company.com,http://localhost:5173`), see [AUTHENTICATION.md §9](AUTHENTICATION.md#9-environment-variables). Before 3.19.0 every `http(s)://` origin was accepted.
 
 > **See also:** [GUIDE.md §4.6](GUIDE.md#46-add-a-root-action) for how root actions use ActionCable to push live updates to dashboard views.
 
@@ -26,7 +32,7 @@ Default topic when `namespace: "subscriptions"` is present and no explicit topic
 
 ### `record`
 
-Broadcast whenever an ActiveRecord record is successfully persisted. Required keys:
+Off by default: an installation turns it on with the Setting `action_cable.broadcast_record_changes` = `true` (otherwise subscribing to `ActivityLogChannel` is rejected). Broadcast after a record is created, updated or destroyed, or a save is refused by validation (a bare `valid?` announces nothing), for every model except users, roles and the models that set `self.broadcast_record_changes = false` (a class attribute, inherited by subclasses; thecore_backend_commons 3.19.0). The message never carries the record or any attribute: read the data through the REST API. Keys:
 
 | Key | Type | Values |
 |---|---|---|
@@ -35,7 +41,7 @@ Broadcast whenever an ActiveRecord record is successfully persisted. Required ke
 | `success` | Boolean | Whether the action succeeded |
 | `valid` | Boolean | Whether validations passed |
 | `errors` | Array | Validation error messages |
-| `record` | Object | The ActiveRecord model object |
+| `id` | Integer or null | The record's id (`null` for a refused new record) |
 
 ### `tcp_debug`
 
@@ -47,6 +53,10 @@ Available when the [Thecore TCP Debug](https://github.com/gabrieletassoni/thecor
 | `status` | `400` | Invalid test type requested |
 | `status` | `503` | Host did not respond |
 | `message` | String | Human-readable description of the test result |
+
+### `PushNotificationChannel`
+
+Subscribe with `{ channel: "PushNotificationChannel", user_id: <own id> }` (every active push subscription of the user) or `{ subscriber_id: <own subscriber id> }`; anything else streams nothing. Since thecore_backend_commons 3.19.0 every Web Push attempt (delivered or not) is also sent on the subscriber's stream with the Web Push payload `{ id, title, body, sent_at, type, url, icon }`, so the app can show it even where Web Push is blocked.
 
 ---
 

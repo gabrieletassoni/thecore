@@ -55,7 +55,7 @@ Never put `ADMIN_PASSWORD` in a committed env file.
 
 ### Locked users
 
-Set **Locked** on a user in RailsAdmin. A locked user is refused everywhere, with the same words as a wrong password: the sign-in form, LDAP, Google, Entra ID, the API login, every API request with a JWT, ActionCable, and an already open session (signed out at its next request).
+Set **Locked** on a user in RailsAdmin. A locked user is refused everywhere, with the same words as a wrong password: the sign-in form, LDAP, Google, Entra ID, the API login, every API request with a JWT or a machine token, ActionCable, and an already open session (signed out at its next request). Their open WebSockets are closed at once (thecore_backend_commons 3.19.0).
 
 There must always be one usable admin: removing the admin flag from the only admin, locking the last unlocked admin and destroying the last admin are all refused.
 
@@ -293,6 +293,12 @@ Set them in the installation's environment (the app container's env file), then 
 | `SECRET_KEY_BASE_PREVIOUS` + `SECRET_KEY_BASE_PREVIOUS_EXPIRES_AT` | unset | after rotating `SECRET_KEY_BASE`, tokens signed with the previous key stay valid until that ISO 8601 time, so app users don't have to log in again; ignored without the expiry | model_driven_api |
 | `ALLOW_MULTISESSIONS` | unset (several sessions allowed) | `false`: a new login invalidates the user's older API tokens (one session per user) | model_driven_api |
 
+### WebSocket (Action Cable)
+
+| Variable | Default | Effect | From |
+|---|---|---|---|
+| `ACTION_CABLE_ALLOWED_ORIGINS` | unset (only the backend's own origin) | comma-separated exact origins (`scheme://host[:port]`, no path, no wildcard) whose pages may open the WebSocket at `/cable`, besides the backend's own origin, pages without an `Origin` (native clients) and `file://`. **A frontend served from another host, subdomain or port must be listed**, or its WebSocket is refused (`Request origin not allowed` in the log). Behind a TLS-terminating proxy, `X-Forwarded-Proto` must reach the app. Before thecore_backend_commons 3.19.0 every `http(s)://` origin was accepted | thecore_backend_commons |
+
 ### Failed-login limit
 
 | Variable | Default | Effect | From |
@@ -332,6 +338,9 @@ BASE_DOMAIN=company.com
 # API tokens
 # SECRET_KEY_BASE=...                 # set by the installer, never in a committed file
 ALLOW_MULTISESSIONS=false
+
+# Frontends on another origin that open the WebSocket
+ACTION_CABLE_ALLOWED_ORIGINS=https://app.company.com
 
 # Failed-login limit
 THECORE_LOGIN_FAILURES_PER_MINUTE=20
