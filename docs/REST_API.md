@@ -497,6 +497,18 @@ GET /api/v2/info/swagger
 
 Returns the self-generated OpenAPI/Swagger specification for all models in the application. The spec reflects the actual models present at runtime.
 
+#### Swagger UI page
+
+`GET /info/swagger` (from `thecore_ui_commons` ≥ 3.7.0, public, no sign-in) redirects (`302`) to the
+page of the highest API version the application serves, `/info/swagger/v3` when both v2 and v3 exist
+(`/info/swagger/v2` when none is found). `/info/swagger/<version>` shows Swagger UI 5 on that version's
+spec, with a link to each other version above it. It loads nothing from the Internet (Swagger UI is
+served by the application itself at `/info/swagger-ui/<swagger-ui version>/`), so it also works on a
+customer LAN without Internet access; it reads the spec from the same host
+(`<RAILS_RELATIVE_URL_ROOT>/api/<version>/info/swagger.json`) and ignores `?url=` / `?configUrl=` in
+the address bar. A version the application does not serve (`/info/swagger/v99`, `/info/swagger/V2`)
+and `/info/swagger.json` answer `404`.
+
 ---
 
 ## Raw SQL
