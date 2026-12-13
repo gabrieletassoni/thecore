@@ -201,7 +201,7 @@ rails generate thecore:root_action NAME
 rails generate thecore:member_action NAME
 rails generate thecore:collection_action NAME
 rails generate thecore:atom NAME          # a new ATOM under vendor/submodules/ (see "Changing an ATOM")
-rails thecore:check_practices -- --json
+rails thecore:check_practices -- --json   # exits 1 only when an error remains; generators exit 1 when they refuse
 ```
 
 <!-- TODO: any app-specific commands (background job worker, one-off data

@@ -40,7 +40,7 @@ GLOSSARY.md  README.md
 - Custom non-CRUD endpoints in the docs are added with `class_eval` inside `after_initialize`, never `include`.
 - Commit messages: `docs: <description>`; PRs are merged into `master`.
 - No tests, no `Gemfile`, `.gemspec` or `Rakefile`: there is nothing to run or bundle here.
-- `samples/` files are fetched from `master` on GitHub by generated apps and ATOMs: a change there reaches every new app.
+- `samples/` files reach new apps through a tag: the App template (thecore_generators) fetches them from the `samples-<date>` tag it pins (`THECORE_SAMPLES_REF`), so a change there reaches new apps only once a new tag is created here and a thecore_generators release pins it (tag the `master` commit, `git tag samples-<date> && git push origin samples-<date>`; tags are never moved). `thecore:atom` still reads `samples/ATOM_CLAUDE.md` from `master`.
 - When behaviour or structure described here changes, update `CLAUDE.md` or the `docs/agents` file it points to in the same change.
 - Secret scanning with push protection rejects a push containing a recognised secret. If it fires on a real secret, remove it from the commit and rotate the secret; never bypass it.
 
