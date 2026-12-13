@@ -134,7 +134,7 @@ Roles and admin follow the groups, but only what LDAP gave:
 bundle exec rails ldap:sync_users
 ```
 
-or, in RailsAdmin, **LDAP Servers → Import LDAP users → Import now**; both run `BackgroundLdapImportJob` on the installation's `_default` queue (watch it in Mission Control at `/jobs`). To run it on a schedule, set the setting **schedules → cron_for_background_ldap_import_job** to a cron expression (e.g. `30 2 * * *`); it is created blank, which means off.
+or, in RailsAdmin, **LDAP Servers → Import LDAP users → Import now**; both run `BackgroundLdapImportJob` on the installation's `_default` queue (watch it in Mission Control at `/jobs`). To run it on a schedule, set the setting **schedules → cron_for_background_ldap_import_job** to a cron expression (e.g. `30 2 * * *`); it is created blank, which means off (unticking its **Enabled** also switches it off, thecore_background_jobs 3.5.0).
 
 Every entry of every server that has the Auth field is created or updated as at sign-in (groups included). The output gives counts per server, never an email. A server that fails is skipped and reported; the job fails only when every server failed. A search that comes back incomplete (e.g. over the server's size limit) counts as a failure for that server.
 
