@@ -226,6 +226,13 @@ Since 3.16.0 the Entra user id (tenant + object id) is stored at the first sign-
 
 `POST /api/v2/authenticate` (model_driven_api) checks the local password, then LDAP, exactly as the form, refuses a locked user, and returns a JWT: see [REST_API.md](REST_API.md). Its failures count toward the [failed-login limit](#7-failed-login-limit).
 
+The body is `{"auth": {"email": ..., "password": ...}}` (without `auth`: 400). Every later request
+sends the token as `Authorization: Bearer <token>` and **only** that way (model_driven_api 3.25.0:
+a bare token or another scheme is 401); every answer carries a renewed token in the `Token` header.
+The token of a deleted or locked user answers 401. The API OAuth callback
+(`/auth/:provider/callback` with an OmniAuth identity) finds the user by provider and Google/Entra
+id like the web sign-in, and answers the same body as the login.
+
 ---
 
 ## 6. Email one-time code (OTP)
@@ -291,7 +298,7 @@ Set them in the installation's environment (the app container's env file), then 
 | Variable | Default | Effect | From |
 |---|---|---|---|
 | `MIN_PASSWORD_LENGTH` | `8` | minimum password length (maximum is always 128) | thecore_auth_commons |
-| `SESSION_TIMEOUT_IN_MINUTES` | `31` | an idle web session ends after this; it is also the lifetime of an API token (JWT) and of an OTP subject session | thecore_auth_commons, model_driven_api |
+| `SESSION_TIMEOUT_IN_MINUTES` | `31` | an idle web session ends after this; it is also the lifetime of an API token (JWT) and of an OTP subject session (a non-integer or < 1 value: 31, model_driven_api 3.25.0) | thecore_auth_commons, model_driven_api |
 | `BASE_DOMAIN` | `example.com` | the first admin is `admin@<BASE_DOMAIN>` (read by the seed) | thecore_auth_commons |
 | `ADMIN_PASSWORD` | unset | the first admin's password, read by the seed only when no admin exists; unset → a random one in `storage/admin_initial_password` | thecore_auth_commons |
 | `RAILS_RELATIVE_URL_ROOT` | `/` | prefix of every sign-in route (`/<prefix>/users/sign_in`, OAuth callbacks): put it in the redirect URIs too | thecore_ui_commons, model_driven_api |
@@ -302,7 +309,10 @@ Set them in the installation's environment (the app container's env file), then 
 |---|---|---|---|
 | `SECRET_KEY_BASE` | required | signs the API tokens (and Rails' cookies) | Rails, model_driven_api |
 | `SECRET_KEY_BASE_PREVIOUS` + `SECRET_KEY_BASE_PREVIOUS_EXPIRES_AT` | unset | after rotating `SECRET_KEY_BASE`, tokens signed with the previous key stay valid until that ISO 8601 time, so app users don't have to log in again; ignored without the expiry | model_driven_api |
-| `ALLOW_MULTISESSIONS` | unset (several sessions allowed) | `false`: a new login invalidates the user's older API tokens (one session per user) | model_driven_api |
+| `ALLOW_MULTISESSIONS` | unset (several sessions allowed) | `false`: a new login invalidates the user's older API tokens (one session per user) and each renewal invalidates the token just used (one live token per session, model_driven_api 3.25.0) | model_driven_api |
+| `CORS_ORIGINS` | unset (any origin) | comma-separated origins (`https://fe.example.com,http://localhost:5173`) allowed cross-origin on `/api/*`, `/cable`, `/rails/active_storage/*` (model_driven_api 3.25.0) | model_driven_api |
+| `RAW_SQL_ALLOW_REDUCED` | unset | `true`: `raw/sql` runs even when the `thecore_raw` role protection is reduced; unset, it refuses every query (`protection_reduced`, model_driven_api 3.25.0) | model_driven_api |
+| `MODEL_DRIVEN_API_MAX_PAGE_SIZE` | `1000` | largest `page[size]` of the v3 API | model_driven_api |
 
 ### WebSocket (Action Cable)
 
