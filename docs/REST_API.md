@@ -38,6 +38,13 @@ Use [Insomnia](https://insomnia.rest/) to explore the endpoints by importing the
 
 ---
 
+## Cross-origin (CORS)
+
+A frontend served from another origin can call `/api/*`, `/cable` and `/rails/active_storage/*`
+(file downloads with `fetch`). The server allows the origins in its `CORS_ORIGINS` setting (unset:
+any origin); ask the backend team to add your frontend's origin (local dev servers included) on
+installations that restrict it. No cookies are sent cross-origin: use the `Bearer` token.
+
 ## Standards
 
 | Concern | Library |
@@ -49,16 +56,26 @@ Use [Insomnia](https://insomnia.rest/) to explore the endpoints by importing the
 
 ---
 
-## HTTP status codes
+## HTTP status codes and error bodies
 
-| Code | Meaning |
-|---|---|
-| 200 | Success |
-| 401 | Unauthenticated — invalid credentials or token |
-| 403 | Unauthorized — authenticated but lacks permission |
-| 404 | Record or custom action not found |
-| 422 | Validation failed |
-| 500 | Server error (likely a bug) |
+Every error answer is JSON with an `error` key (a string), unless noted. Since model_driven_api
+3.25.0 the answers below are the same in production and in the test environment.
+
+| Code | When | Body |
+|---|---|---|
+| 200 / 201 | Success (201 after a create) | the record(s) |
+| 204 | v3 destroy | none |
+| 400 | A client mistake: login without `auth`, create without the model key, `ids` missing on a multi action, a non-hash `a`, v3 `filter`/`page`/`include` errors, raw/sql errors in v2 | `{"error": "<what is wrong>"}` |
+| 401 | Not authenticated: no token, an invalid, expired or non-`Bearer` token, wrong credentials | `{"error": "AuthenticationError"}` (login) or `{"error": "Token Invalid or Expired token"}`; header `WWW-Authenticate: Token realm=Application`, no `Token` header |
+| 403 | Authenticated, but the abilities refuse it | `{"error": "You are not authorized to access this page."}` (or a specific message, e.g. `You cannot demote yourself`) |
+| 404 | No such record, model or custom action | `{"error": "Couldn't find Role with 'id'=\"9\""}` or `{"error": "Not found"}`; **a v2 index with no records answers 404 with `[]`** unless `always_ok=true` |
+| 409 | Optimistic lock: someone saved the record first | `{"error": "Attempted to update a stale object: Role."}` |
+| 413 | v3 raw/sql result too large | `{"error": "raw_sql_failed", "reason": "result_too_large"}` |
+| 422 | Validation failed, a unique value taken, the record still referenced, raw/sql refused | `{"error": "Name can't be blank"}`, `{"error": "A record with the same unique values already exists"}`, `{"error": "The record is still referenced"}` |
+| 500 | A server bug | `{"error": "Internal server error", "request_id": "<id>"}`: quote the `request_id` when you report it (the details are only in the server log) |
+
+A client should show `error` to the user and branch on the **status**, never on the text of a
+500.
 
 ---
 
@@ -115,9 +132,27 @@ token: eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyX2lkIjoyMTksImV4cCI6MTc2NjQ3ODMwN30...
 
 ### 2. Using the Token
 
+Send the token on every request **exactly** like this:
+
 ```
 Authorization: Bearer <token>
 ```
+
+Since model_driven_api 3.25.0 this is the only accepted form for a user's token: a bare token
+(`Authorization: <token>`), another scheme (`Token <token>`, lowercase `bearer`) or the token in a
+query parameter answers **401**. Machine-to-machine tokens generated in RailsAdmin (Spot
+installations) are read by their own command and are not affected. With axios:
+
+```js
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("token");
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+```
+
+The login body must nest the credentials under `auth`; a body without it answers
+`400 {"error": "auth[email] and auth[password] are required"}`.
 
 ### 3. Sliding Expiration (Token Renewal)
 
@@ -141,9 +176,22 @@ response.set_header("Token", JsonWebToken.encode(user_id: current_user.id))
    - **If present:** Immediately replace the stored token with the new value.
    - **If absent:** Continue using the existing token (unless the response was 401/403).
 
+**Lifetime:** a token expires `SESSION_TIMEOUT_IN_MINUTES` after it was issued (default 31; the
+server's setting, not the client's). Every token carries `exp`.
+
+**Expose the header:** the server lists `Token` in `Access-Control-Expose-Headers`, so a browser
+frontend on another origin can read it (`response.headers.token` in axios).
+
+**Single session** (only where the server sets `ALLOW_MULTISESSIONS=false`, no Bancolini
+installation does): a login invalidates the user's other tokens, and each renewal invalidates the
+token just used, so always send the **latest** token and avoid two requests in flight with the same
+one.
+
 **Failure scenarios:**
 
-If the token is expired or has an invalid signature, the server returns 401 and does **not** include a new token in the header. The client must perform the Initial Authentication (login) again.
+If the token is expired, has an invalid signature, belongs to a deleted or locked user, or is not
+sent as `Bearer`, the server returns 401 and does **not** include a new token in the header. The
+client must perform the Initial Authentication (login) again.
 
 ### 4. Heartbeat / Token Refresh
 
@@ -168,6 +216,22 @@ All model endpoints require authentication. Replace `:model` with the pluralised
 | Update | `PUT` | `/api/v2/:model/:id` | Full model attributes |
 | Patch | `PATCH` | `/api/v2/:model/:id` | Partial model attributes |
 | Delete | `DELETE` | `/api/v2/:model/:id` | — |
+
+Bodies carry the attributes under the model's key, singular (`user`) or plural (`users`): both are
+accepted. A create with neither answers `400 {"error": "The body must carry the attributes under user
+or users"}` (before 3.25.0 it saved an empty record). In bodies `id` and `updated_at` are ignored;
+`created_at` is writable. What a user may create or change is decided by the server's abilities,
+checked on the record **as it will be saved**: a user allowed to manage only their own records gets
+403 when the body moves a record to someone else.
+
+On their own `users` record a user cannot change `admin`, `locked`, `role_ids`/`roles` or a secret
+column (403), nor delete themselves (403); the password changes with `password` +
+`password_confirmation`.
+
+| Action | Method | URL | Notes |
+|---|---|---|---|
+| Update many | `PUT`/`PATCH` | `/api/v2/:model/0/multi?ids=1,2` | body under the model key; at most 200 ids; 400 without `ids` |
+| Delete many | `DELETE` | `/api/v2/:model/0/multi?ids=1,2` | all or nothing (one blocked → 422, nothing deleted); at most 200 ids |
 
 ### Create body example
 
@@ -204,7 +268,12 @@ The controller unifies params via `request.parameters`, so the filtering logic i
 |---|---|---|
 | `page` | Integer | Page number to retrieve |
 | `per` | Integer | Records per page (works with `page`) |
-| `count` | Any | If present and non-empty, returns `{ "count": N }` instead of records |
+| `count` | Any | If present and non-empty (and no `page`), returns `{ "count": N }` instead of records (200 also when 0) |
+| `always_ok` | Any | An empty result answers 200 `[]` instead of 404 `[]` |
+
+The response header `Content-Range: <table> <from>-<to>/<total>` carries the total. A filter on a
+field the server does not allow to search (`q[secret_eq]`, a typo) is ignored: you get the
+unfiltered list, so check field names (the server logs the ignored keys).
 
 ### Ransack filters (`q` parameter)
 
@@ -372,6 +441,35 @@ Expected response:
 
 ---
 
+## API v3 (JSON:API)
+
+The same models under `/api/v3/`, with [JSON:API](https://jsonapi.org) envelopes. Same login
+(`POST /api/v3/authenticate`), same `Authorization: Bearer` token and renewal.
+
+| Action | Method | URL |
+|---|---|---|
+| List | `GET` | `/api/v3/:model?filter[field]=x&sort=-name&page[number]=1&page[size]=20&include=users&fields[roles]=name` |
+| Show | `GET` | `/api/v3/:model/:id` |
+| Create | `POST` | `/api/v3/:model` with `{"data": {"attributes": {...}}}` |
+| Update | `PATCH` (or `PUT`) | `/api/v3/:model/:id` with `{"data": {"attributes": {...}}}` |
+| Delete | `DELETE` | `/api/v3/:model/:id` → 204 |
+
+```json
+{"data": [{"id": "10", "type": "roles", "attributes": {"name": "Admin"}, "relationships": {}}],
+ "included": [], "meta": {"total": 1}}
+```
+
+- `filter[field]=x` matches exactly, `filter[field][]=a&filter[field][]=b` either; unknown or
+  secret fields are ignored. `filter` that is not a hash → 400.
+- `page[number]` from 1, `page[size]` default 20, at most 1000 (the server's
+  `MODEL_DRIVEN_API_MAX_PAGE_SIZE`); a bad value → 400 naming it; a page past the last → 200 with
+  empty `data`. An empty list is 200 (never 404).
+- `include=` (empty) drops the default sideloads; an unknown relationship → 400.
+- Attributes are the same fields v2 returns by default; secrets are never returned.
+- Custom actions and raw/sql answer plain JSON on v3 too.
+
+---
+
 ## Custom actions
 
 A custom (non-CRUD) action is a method of the model's `Endpoints::<Model>` class, a
@@ -388,22 +486,67 @@ PATCH  /api/v2/:model/custom_action/:action_name/:id
 DELETE /api/v2/:model/custom_action/:action_name/:id
 ```
 
-or through the `do` query parameter on the CRUD routes:
+or through the `do` query parameter on the CRUD routes (the CRUD check of that route runs first,
+e.g. `can :show` on the record for `GET /:model/:id?do=`):
 
 ```
 GET  /api/v2/:model?do=action_name          # collection-level action
 GET  /api/v2/:model/:id?do=action_name      # member-level action
+PUT  /api/v2/projects/7?do=bulk_update_rows # an action that writes
 ```
 
-The response is the action's own JSON body and HTTP status. Custom actions skip the CanCan check
-the CRUD endpoints apply, so each action authorizes the caller itself; actions declared with
-`public_action` need no JWT.
+Examples:
+
+```js
+// worked hours of a user (MyApp)
+await api.get("/time_tables/custom_action/worked_hours", { params: { user_id: 12, from, to } });
+// print a label (Spot printers)
+await api.get(`/printers/${printerId}`, { params: { do: "print_single_barcode", barcode: "B123" } });
+```
+
+Rules (model_driven_api 3.25.0):
+
+- **Response**: the action's own JSON body and status, plain JSON also on v3 (never a JSON:API
+  envelope). `a[...]` applies to it as to CRUD answers.
+- **Unknown action**: `404 {"error": "Not found"}`. Only methods the endpoint defines are actions
+  (generic Ruby methods such as `to_json` are not).
+- **Authentication**: a JWT, except for actions the endpoint declares `public_action` (e.g. the push
+  VAPID key, an OTP request): those need none, and never receive a `current_user_id` from the
+  client. Subject actions (MyBooking's employees) take the employee session token instead.
+- **Authorization**: each action checks what it needs itself. An installation can additionally turn
+  on the setting `security.authorize_custom_actions`: then every non-public action needs the CanCan
+  permission named after it (`can :worked_hours, TimeTable`, `can :print_single_barcode, Printer`),
+  otherwise **403**. It is **off** by default; it is turned on per installation only after the
+  frontend developers confirmed the list of actions their app calls and the roles grant them. If you
+  add a call to a new action, tell the backend team so the permission is granted.
+- **Machine clients** may put their machine token in `do=<action>-<token>` (RFID readers); browsers
+  use `Authorization: Bearer`.
+
+---
+
+## Push notifications (Web Push)
+
+All under `/api/v2/push_subscribers/custom_action/` (v3 works too).
+
+| Method | Action | Who | Body | Answer |
+|---|---|---|---|---|
+| `GET` | `vapid_public_key` | anyone (no token) | — | `{"vapid_public_key": "<key>"}` |
+| `POST` | `subscribe` | any signed-in user | `{endpoint, p256dh, auth, user_agent}` (the browser's `PushSubscription`) | 201 new / 200 updated, the subscriber **without** `p256dh`/`auth` |
+| `POST` | `send_push` | users with `can :create, PushMessage` | `{push_subscriber_id, title, body, url?, icon?}` or `{push_subscriber_ids: [...], ...}` | 201 the message, or `{created: [...], failed: [ids]}`; 404 unknown subscriber; 422 missing title/body |
+| `POST` | `broadcast_push` | users with `can :broadcast_push, PushMessage` | `{title, body, url?, icon?, message_type?}` | 201 `{enqueued: N}` |
+| `POST` | `acknowledge` | the recipient only | `{push_message_id, received?: true, read?: true}` | 200 the message; 404 for a message that is not yours |
+
+The sender of a message is always the signed-in user: a `sender_user_id` in the body is ignored. A
+user without the permission gets 403; the roles that may send are configured per installation. A
+failure answers `500 {"error": "Push could not be sent"}`. Subscribers' keys (`p256dh`, `auth`) are
+never returned by any endpoint.
 
 ---
 
 ## Info API
 
-These endpoints expose metadata about the application. All except `/version` require authentication.
+These endpoints expose metadata about the application. All except `/version` require authentication
+(`Authorization: Bearer`).
 
 ### Version
 
@@ -479,7 +622,7 @@ Returns the `json_attrs` configuration for each model — which fields are inclu
 GET /api/v2/info/translations?locale=it
 ```
 
-Returns all i18n translations for model and attribute names. The `locale` parameter defaults to `it`. Use the `activerecord.models` and `activerecord.attributes` keys to align client-side labels with the backend.
+Returns all i18n translations for model and attribute names. The `locale` parameter defaults to `it`; a locale the server does not have answers the `it` translations. Use the `activerecord.models` and `activerecord.attributes` keys to align client-side labels with the backend.
 
 ### Settings
 
@@ -487,7 +630,15 @@ Returns all i18n translations for model and attribute names. The `locale` parame
 GET /api/v2/info/settings
 ```
 
-Returns the application settings.
+Returns the application settings as `{namespace: {key: value}}`; secret settings have the value `null`.
+
+### Server clock
+
+```
+GET /api/v2/info/ntp
+```
+
+`{"server_time_utc": "2026-12-13T10:26:10.224Z"}` (also with an employee session token).
 
 ### Swagger
 
@@ -495,13 +646,16 @@ Returns the application settings.
 GET /api/v2/info/swagger
 ```
 
-Returns the self-generated OpenAPI/Swagger specification for all models in the application. The spec reflects the actual models present at runtime.
+Returns the self-generated OpenAPI/Swagger specification for all models in the application (alias
+`/info/openapi`; `/api/v3/info/swagger` for v3). The spec reflects the actual models present at
+runtime. Since model_driven_api 3.25.0 it **requires authentication**: a JWT, or a signed-in
+RailsAdmin session in the same browser (the Swagger UI page below works for signed-in users).
 
 #### Swagger UI page
 
 `GET /info/swagger` (from `thecore_ui_commons` ≥ 3.7.0, public, no sign-in) redirects (`302`) to the
 page of the highest API version the application serves, `/info/swagger/v3` when both v2 and v3 exist
-(`/info/swagger/v2` when none is found). `/info/swagger/<version>` shows Swagger UI 5 on that version's
+(`/info/swagger/v2` when none is found). Sign in to RailsAdmin first: the spec needs a signed-in user. `/info/swagger/<version>` shows Swagger UI 5 on that version's
 spec, with a link to each other version above it. It loads nothing from the Internet (Swagger UI is
 served by the application itself at `/info/swagger-ui/<swagger-ui version>/`), so it also works on a
 customer LAN without Internet access; it reads the spec from the same host
@@ -521,9 +675,28 @@ Executes a read-only SQL query directly on the underlying PostgreSQL database. I
 
 **Restrictions:**
 
-- Only `SELECT` statements are allowed.
-- DDL and DML statements (`INSERT`, `UPDATE`, `DELETE`, `DROP`, etc.) are forbidden.
-- The query **must** return a `result` key using `json_agg` or `jsonb_agg`.
+- Exactly one `SELECT` (CTEs allowed); no writes, no `FOR UPDATE`, no `SELECT INTO`, no locking or
+  sleeping functions; at most 100 KB of SQL, 15 s, 10 MB of result.
+- v2: the query **must** return a `result` key using `json_agg` or `jsonb_agg`; you get that value.
+  v3 (`POST /api/v3/raw/sql`): you get the rows as a plain JSON array.
+- It runs as a restricted database role: secret columns (`*password*`, `*token*`, `*_key*`, …), and
+  the tables `users`' secrets, `ldap_servers`, `thecore_settings`, `used_tokens`, `push_subscribers`,
+  `integration_logs` are not readable, so `SELECT *` / `json_agg(u)` on `users` is refused: list
+  the columns you need.
+- Where the server could not set the role up (the protection is reported by
+  `GET /api/v2/info/raw_sql` as `reduced`), every query is refused with `protection_reduced` unless
+  the installation explicitly allows it.
+
+Errors (v2 always 400; v3 422, or 413 for a result too large), never PostgreSQL's own message:
+
+```json
+{"error": "raw_sql_rejected", "reason": "only_single_select"}
+{"error": "raw_sql_rejected", "reason": "not_permitted"}
+{"error": "raw_sql_rejected", "reason": "protection_reduced"}
+{"error": "raw_sql_failed", "reason": "query_error", "sqlstate": "22012"}
+{"error": "raw_sql_failed", "reason": "timeout"}
+{"error": "Query must return a key called result"}
+```
 
 ### Request body
 
