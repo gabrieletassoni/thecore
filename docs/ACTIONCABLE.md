@@ -39,7 +39,7 @@ Broadcast whenever an ActiveRecord record is successfully persisted. Required ke
 
 ### `tcp_debug`
 
-Available when the [Thecore TCP Debug](https://github.com/gabrieletassoni/thecore_tcp_debug) ATOM is included. Additional required keys:
+Available when the [Thecore TCP Debug](https://github.com/gabrieletassoni/thecore_tcp_debug) ATOM is included. Since thecore_tcp_debug 3.2.0 these messages no longer go through `ActivityLogChannel`: they have their own channel, `TcpDebugChannel` (room `"tcp_debug"`), which accepts **admins only** and works whatever `action_cable.broadcast_record_changes` holds. Subscribe with `consumer.subscriptions.create("TcpDebugChannel", { received(data) { ... } })`. An ATOM with its own console messages gets its own channel the same way, never the shared record-change room. Additional required keys:
 
 | Key | Values | Meaning |
 |---|---|---|
