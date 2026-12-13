@@ -524,6 +524,30 @@ Rules (model_driven_api 3.25.0):
 
 ---
 
+## Printing labels (printers)
+
+Where the installation has network printers (thecore_print_commons 3.5.0; MyDeli, MyWarehouse,
+MyPrint):
+
+```js
+// print one label on printer 3: each line of its template's translation matrix names a parameter
+await api.post("/printers/custom_action/print_single_barcode", { id: 3, description: "Bolt M8", location: "A1" });
+// same action on the printers route
+await api.get(`/printers/${printerId}`, { params: { do: "print_single_barcode", description: "Bolt M8" } });
+```
+
+- **Answer**: `200 {"info": "Print job sent in background to <ip> on port <port>"}` means the label was
+  queued, not printed (an unreachable printer fails later). `403` the user may not print on that
+  printer (every signed-in user may, unless the installation restricts it), `404` no such printer,
+  `422 {"error": "printer has no print template"}`.
+- **Values**: each `$name` in the template is replaced by the parameter `name` (empty when you don't
+  send it). `^` and `~` are removed from values (they are ZPL commands), and `token`, `request_url`,
+  `remote_ip`, `request_verb`, `request_id` never reach a label.
+- **`is_online`**: every printer in a CRUD answer carries `is_online`, refreshed at most every 30
+  seconds per printer.
+
+---
+
 ## Push notifications (Web Push)
 
 All under `/api/v2/push_subscribers/custom_action/` (v3 works too).
