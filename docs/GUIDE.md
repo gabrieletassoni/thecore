@@ -22,6 +22,7 @@
    - 4.6 [Add a root action](#46-add-a-root-action)
    - 4.7 [Add a member action](#47-add-a-member-action)
    - 4.8 [Add a collection action](#48-add-a-collection-action)
+   - 4.9 [What the action generators check and write](#49-what-the-action-generators-check-and-write)
 5. [Model anatomy](#5-model-anatomy)
 6. [Deploy](#6-deploy)
 7. [Command reference](#7-command-reference)
@@ -287,7 +288,7 @@ rails new myapp --database=postgresql --asset-pipeline=sprockets \
 
 1. Adds the core Gemfile stack, active: `devise`, `cancancan`, `rails_admin`, `sassc-rails`,
    `model_driven_api` (`~> 3.13, >= 3.13.1`), `thecore_ui_rails_admin` (`~> 3.8, >= 3.8.7`),
-   `rails-erd`, and `thecore_generators` itself (`~> 3.13`, `:development` group) — so the
+   `rails-erd`, and `thecore_generators` itself (`~> 3.19`, `:development` group) — so the
    generated app can immediately use every generator/task documented in this guide, no manual
    Gemfile edit needed first. The floors are the first releases with the security fixes the
    reference app depends on; `thecore_backend_commons` (`>= 3.9.1`) and `thecore_auth_commons`
@@ -317,8 +318,10 @@ rails new myapp --database=postgresql --asset-pipeline=sprockets \
    the eleven `.devcontainer/*` files overwrite what "Setup Devcontainer" wrote, while
    `backend.code-workspace` and `.thecore-template-version`, which it also wrote, are left as they
    are (see [§3.1](#31-setup-the-devcontainer) for the motd marker). A failed fetch aborts the
-   template; `THECORE_SAMPLES_SOURCE` (a URL or a local folder) overrides the default source,
-   `thecore`'s `master` on GitHub. Both CI
+   template; `THECORE_SAMPLES_SOURCE` (a URL or a local folder, a trailing `/` is fine) overrides
+   the default source, this repo's `samples/` at the tag the template pins
+   (`THECORE_SAMPLES_REF`, e.g. `samples-2026-12-13`, never the moving `master`: a template
+   release is the review point of what new apps fetch). Both CI
    files are fetched unconditionally, no prompt: which git host a developer ends up pushing to
    is a generic, per-developer choice, the same reasoning ADR 0006 already established for
    `thecore:atom`'s own dual-CI generation ([§4.2.1](#421-the-thecoreatom-generator-terminal-alternative)).
@@ -348,6 +351,10 @@ rails new myapp --database=postgresql --asset-pipeline=sprockets \
      rails new myapp --database=postgresql --asset-pipeline=sprockets \
      -m https://raw.githubusercontent.com/gabrieletassoni/thecore_generators/release/3/lib/templates/app_template.rb
    ```
+
+   The choice (the question, or the two variables) is settled before the template writes
+   anything: a missing or invalid `THECORE_APP_TEMPLATE_RUN_INSTALLERS` aborts with `rails new`'s
+   own skeleton untouched.
 
    `THECORE_APP_TEMPLATE_NON_INTERACTIVE` (any non-blank value) skips the prompt entirely; when
    set, `THECORE_APP_TEMPLATE_RUN_INSTALLERS` (`"true"`/`"false"`) is **required** — the template
@@ -405,11 +412,11 @@ for the full design rationale behind this split.
 
 **When to use:** when the model logically belongs to the main application rather than to a reusable ATOM.
 
-**Prerequisite (one-time, per app):** `thecore_generators` in the host app's own `Gemfile` — it's what registers the hook described below, and nothing else in the dependency chain pulls it in automatically. An app created by either path in [§3.2](#32-create-the-main-application) already has it (`~> 3.13`, `:development` group). In an older app, add it:
+**Prerequisite (one-time, per app):** `thecore_generators` in the host app's own `Gemfile` — it's what registers the hook described below, and nothing else in the dependency chain pulls it in automatically. An app created by either path in [§3.2](#32-create-the-main-application) already has it (`~> 3.19`, `:development` group). In an older app, add it:
 
 ```ruby
 group :development do
-  gem "thecore_generators", "~> 3.13"
+  gem "thecore_generators", "~> 3.19"
 end
 ```
 
@@ -607,8 +614,10 @@ bundle exec rails generate thecore:atom tcp_debugger
 ```
 
 `NAME` must already be a valid gem name — lowercase letters, digits, underscores, or hyphens,
-starting with a letter (e.g. `tcp_debugger`, or `thecore-example-overrides`-style hyphenation) —
-unlike "Create an ATOM"'s own free-text input, which converts spaces to underscores for you.
+starting with a letter (e.g. `tcp_debugger`) — unlike "Create an ATOM"'s own free-text input,
+which converts spaces to underscores for you. It is underscored as Rails does: `my-atom` becomes
+`vendor/submodules/my_atom` and the gem `my_atom`. Every guard (name, missing `vendor/submodules`,
+existing ATOM, `--gem-host`, missing flags) prints its message and exits `1`, writing nothing.
 
 **What it does (in order):**
 
@@ -622,8 +631,11 @@ unlike "Create an ATOM"'s own free-text input, which converts spaces to undersco
    resolves; non-interactively, no `--with` means none. Every name must be resolved by the main
    app's `Gemfile.lock` (a name it doesn't resolve stops the generator before it writes
    anything), and becomes `~> X.Y` of that version (ADR 0012).
-3. Runs `bundle exec rails plugin new tcp_debugger -fG --skip-gemfile-entry --skip-hotwire
-   --full --database=postgresql --skip-ci` (cwd'd to `vendor/submodules/`), producing the
+3. Reads the `CLAUDE.md` skeleton (step 8) first: if this repo's `samples/ATOM_CLAUDE.md` can't be
+   read, it stops before writing anything. Then runs `bundle exec rails plugin new
+   <app>/vendor/submodules/tcp_debugger -fG --skip-gemfile-entry --skip-hotwire --full
+   --database=postgresql --skip-ci` (cwd'd to `vendor/submodules/`; the absolute path keeps the
+   engine there even when the app's own `bin/rails` runs the command from the app root), producing the
    standard Rails engine skeleton with its **Dummy app** on PostgreSQL, then removes what Rails
    adds for a CI and a style the ATOM CI line replaces (its omakase `.rubocop.yml`, `bin/rubocop`,
    the Dummy app's `bin/ci` and `config/ci.rb`, its Propshaft settings).
@@ -645,7 +657,8 @@ unlike "Create an ATOM"'s own free-text input, which converts spaces to undersco
    `.github/workflows/gempush.yml` (push, pull requests to `release/3`, the nightly `schedule:`)
    and `.gitlab-ci.yml` (the line's includes; the GitLab nightly is a pipeline schedule the Nightly
    watcher creates), whose only input is the publish target; the lint files (`.rubocop.yml` on the
-   line's base, `.rubocop`, a `.gitignore` keeping `Gemfile.lock` untracked); a `Rakefile` with the
+   line's base, `.rubocop`, a `.gitignore` keeping `Gemfile.lock`, `.env*` files and the Dummy
+   app's `config/*.key` untracked); a `Rakefile` with the
    `test` task the line runs; and an empty `docs/BEHAVIOUR_INVENTORY.md` with its header. No
    brakeman or bundler-audit ignore file: one is added only when a finding is accepted. When the
    main app bundles `rubocop` and `rubocop-rails`, it runs `rubocop -A` on the new ATOM, so the
@@ -656,7 +669,7 @@ unlike "Create an ATOM"'s own free-text input, which converts spaces to undersco
    `LicenseRef-Bancolini-Proprietary` with a private `--gem-host`, ADR 0015), `allowed_push_host`
    (`https://rubygems.org`, or `https://<--gem-host>`), `source_code_uri` and a `changelog_uri` on
    `release/3`.
-8. Fetches a `CLAUDE.md` skeleton from this repo's own `samples/ATOM_CLAUDE.md` — the same
+8. Writes the `CLAUDE.md` skeleton read in step 3 from this repo's own `samples/ATOM_CLAUDE.md` (on `master`) — the same
    `THECORE_SAMPLES_SOURCE` mechanism the App application template ([§3.2.1](#321-the-app-application-template-rails-new--m))
    already uses for its own asset fetches. It describes the publish flow and the security
    scanning for agents working in the ATOM.
@@ -998,15 +1011,29 @@ module ConcernTcpConnection
 end
 ```
 
-...and registers it in `config/initializers/after_initialize.rb`:
+...and registers it in the `config.to_prepare` block of `config/initializers/after_initialize.rb`:
 
 ```ruby
 Rails.application.configure do
   config.after_initialize do
+  end
+  config.to_prepare do
     TcpConnection.send(:include, ConcernTcpConnection)
   end
 end
 ```
+
+`to_prepare` runs at boot and again after every development code reload, so the association
+survives a reload (thecore_generators 3.21.0; a registration an older release wrote in
+`config.after_initialize` keeps working and is not repeated). The block is added, at the file's own
+indentation, to an `after_initialize.rb` that lacks it.
+
+**Nothing that can break boot.** A polymorphic reference (`commentable:references{polymorphic}`)
+has no single target model: the generator writes nothing and says to add the inverse by hand on
+each owner (`has_many :comments, as: :commentable`). A reference to a model that doesn't exist yet,
+in the app or any ATOM, is skipped the same way, with a status line naming the association to add
+once the model exists — a registration of a missing constant would stop every later `bin/rails`
+command with `NameError`.
 
 This is the same mechanism [§4.5](#45-extend-a-model-from-another-atom) already documents for hand-written cross-ATOM extension — the concern lives in whichever app/ATOM is *gaining* the new reference (here, wherever `Log` lives), not in `TcpConnection`'s own app/ATOM. Re-running the generator against further references onto the same target model appends into this same file rather than creating a new one, and a line already present is skipped rather than duplicated.
 
@@ -1045,11 +1072,11 @@ module ConcernTcpConnection
 end
 ```
 
-2. In `config/initializers/after_initialize.rb`, include the concern into the target model after Rails initialises:
+2. In `config/initializers/after_initialize.rb`, include the concern into the target model in a `config.to_prepare` block (it runs at boot and after every development code reload, so the reloaded model gets the concern again; `config.after_initialize` runs once):
 
 ```ruby
 Rails.application.configure do
-  config.after_initialize do
+  config.to_prepare do
     TcpConnection.send(:include, ConcernTcpConnection)
   end
 end
@@ -1282,6 +1309,27 @@ require-line/idempotency mechanics, which applies identically here.
 2. Edit lib/collection_actions/bulk_export.rb to implement the actual export logic.
 3. Edit the ERB template and JS to trigger it and display progress/results.
 ```
+
+---
+
+### 4.9 What the action generators check and write
+
+The three action generators (root, member, collection; the VS Code commands delegate to them)
+share these rules (thecore_generators 3.21.0):
+
+- **ATOM needs RailsAdmin.** In an ATOM, the generator stops (exit `1`, nothing written) unless
+  its gemspec depends on `thecore_ui_rails_admin`, directly or through another gem the app's
+  `Gemfile.lock` resolves to it: the action and its `assets.rb` line need RailsAdmin and the asset
+  pipeline when the ATOM boots. Create the ATOM with `--with=thecore_ui_rails_admin`, or add
+  `spec.add_dependency "thecore_ui_rails_admin"`.
+- **Locale entries.** `admin.actions.<name>` (`menu`, `title`, `breadcrumb`) goes under every
+  locale key of each `config/locales/*.yml` (`en`, `it`, `pt-BR`, …; an empty file uses the locale
+  its name ends with, `devise.en.yml` → `en`). A file that already holds the entry is not touched; a
+  file with no locale key, or that isn't plain YAML (aliases `&x`/`*x`, dates), is skipped with a
+  status line (add the entry by hand); a rewritten file loses its comments and quoting, and the
+  output says `reformatted`.
+- **Starter JavaScript** writes the server's message with `textContent`, never `innerHTML`.
+- `--non-interactive` is accepted (they never prompt); an invalid name exits `1`.
 
 ---
 
@@ -1560,7 +1608,9 @@ LANG=it_IT.UTF-8
 
 `rails generate thecore:root_action NAME`/`rails generate thecore:member_action NAME`/`rails generate thecore:collection_action NAME` create the action file (RailsAdmin `:root`/`:member`/`:collection` action type), its view/JS/SCSS companions, the `after_initialize.rb` require line, the `assets.rb` precompile line, and locale entries in every `*.yml` already present under `config/locales` — all in one run, no follow-up manual step.
 
-`rails thecore:check_practices` (a rake task, not a generator — flags go after a literal `--`, e.g. `rails thecore:check_practices -- --json --atom=NAME`) audits an ATOM or the main app for Scaffold Files/Models/Actions conventions and can auto-apply fixable violations with `--fix`, including collection actions' own companion files — the last action kind stuck at "not fixable" (no generator to delegate to) until `thecore_generators` 3.9.0 shipped `thecore:collection_action`. The "Thecore 3: Check Practices" VS Code command (right-click on any ATOM or app folder) shells out to it with `--json` and renders the result as VS Code diagnostics, offering a QuickPick to re-run with `--fix` when any violation is fixable.
+Every `thecore` generator exits `1` when it refuses to run (invalid name, unknown or invalid `--atom`, which takes only a plain ATOM name, an ATOM without `thecore_ui_rails_admin` for an action, a failed `thecore:atom` guard), after printing why.
+
+`rails thecore:check_practices` (a rake task, not a generator — flags go after a literal `--`, e.g. `rails thecore:check_practices -- --json --atom=NAME`) audits an ATOM or the main app for Scaffold Files/Models/Actions conventions (`after_initialize.rb`/`assets.rb` only where there are actions; a companion missing its starter-template marker and a locale file that isn't plain YAML are warnings) and exits `1` only when an error remains (warnings alone exit `0`). It can auto-apply fixable violations with `--fix`, including collection actions' own companion files — the last action kind stuck at "not fixable" (no generator to delegate to) until `thecore_generators` 3.9.0 shipped `thecore:collection_action`. The "Thecore 3: Check Practices" VS Code command (right-click on any ATOM or app folder) shells out to it with `--json` and renders the result as VS Code diagnostics, offering a QuickPick to re-run with `--fix` when any violation is fixable.
 
 ### Input validation rules
 
