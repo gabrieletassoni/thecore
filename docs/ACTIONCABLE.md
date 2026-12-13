@@ -52,7 +52,9 @@ Available when the [Thecore TCP Debug](https://github.com/gabrieletassoni/thecor
 | `status` | `200` | Host responded to ping or TCP connection |
 | `status` | `400` | Invalid test type requested |
 | `status` | `503` | Host did not respond |
-| `message` | String | Human-readable description of the test result |
+| `message` | Object | `{ "debug_status": String }`: the human-readable result, the same body as the console's HTTP answer |
+
+Since thecore_tcp_debug 3.3.0 the host and port in the message are stripped of surrounding spaces, and the server writes one `[tcp_debug]` info log line per answer (user id, test, host, port, HTTP status); the channel and the payload shape are unchanged.
 
 ### `PushNotificationChannel`
 
