@@ -65,7 +65,7 @@ Every error answer is JSON with an `error` key (a string), unless noted. Since m
 |---|---|---|
 | 200 / 201 | Success (201 after a create) | the record(s) |
 | 204 | v3 destroy | none |
-| 400 | A client mistake: login without `auth`, create without the model key, `ids` missing on a multi action, a non-hash `a`, v3 `filter`/`page`/`include` errors, raw/sql errors in v2 | `{"error": "<what is wrong>"}` |
+| 400 | A client mistake: a body that is not valid JSON (`{"error": "The request body is not valid JSON"}`, a duplicate key included), login without `auth`, create without the model key, `ids` missing on a multi action, a non-hash `a`, v3 `filter`/`page`/`include` errors, raw/sql errors in v2 | `{"error": "<what is wrong>"}` |
 | 401 | Not authenticated: no token, an invalid, expired or non-`Bearer` token, wrong credentials | `{"error": "AuthenticationError"}` (login) or `{"error": "Token Invalid or Expired token"}`; header `WWW-Authenticate: Token realm=Application`, no `Token` header |
 | 403 | Authenticated, but the abilities refuse it | `{"error": "You are not authorized to access this page."}` (or a specific message, e.g. `You cannot demote yourself`) |
 | 404 | No such record, model or custom action | `{"error": "Couldn't find Role with 'id'=\"9\""}` or `{"error": "Not found"}`; **a v2 index with no records answers 404 with `[]`** unless `always_ok=true` |
