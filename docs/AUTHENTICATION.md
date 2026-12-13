@@ -22,6 +22,11 @@ Devise `database_authenticatable` on the `users` table, always active.
 
 ### Sign-in form
 
+The sign-in page is `/` and `/users/sign_in` (both `Users::SessionsController#new`, from
+`thecore_ui_commons` ≥ 3.7.0). Its title is the `main.app_name` setting, else the `APP_NAME` variable,
+else `Thecore` (the same name RailsAdmin shows). A user already signed in who opens it is sent to their
+landing page with "You are already signed in.".
+
 `POST /users/sign_in` (the form of `thecore_ui_commons`):
 
 - right email and password → redirect to the app, "Signed in successfully.";
@@ -268,6 +273,12 @@ Order on the sign-in form: local password, then LDAP servers by priority. Google
 ### Roles and permissions
 
 A new LDAP, Google or Entra ID user has no permission until it has a role. An admin gives roles in RailsAdmin (**Users** or **Roles**); each role carries permissions (`can`/`cannot` + action + model). Admins can do everything except what the installed ATOMs forbid. **Log tables** (every model whose name ends in `Log`: import, integration, export, system logs…) are for admins only, in RailsAdmin and through the API, whatever a role grants (thecore_auth_commons 3.17.0). Details: `thecore_auth_commons`' `docs/agents/authorization.md`.
+
+When a controller of the application (not RailsAdmin, which has its own handling, nor the REST API)
+refuses an action (`CanCan::AccessDenied`), `thecore_ui_commons` ≥ 3.7.0 answers: a page request is
+redirected with the refusal as an alert, to the sign-in page for an anonymous user, back to the
+previous page of the application (or the landing page) for a signed-in one; an XHR or JSON request
+gets `403` with `{"error": "<message>"}`.
 
 ---
 
