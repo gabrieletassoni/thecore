@@ -39,7 +39,7 @@ Decided in the wayfinder ticket [SBOM generation and maintenance for ATOMs, host
 - **Installation SBOM.** Each installer release produces one CycloneDX file. Every image, first-party or third-party, is a `container` component with its digest and a `bom-link` to that image's own stored SBOM. The image SBOMs are linked, not merged. The installer's CI generates the SBOMs of third-party images (postgres, redis, nginx-proxy) itself.
 - **Storage and retention.**
   - thecore_* ATOMs: an asset on the GitHub release that `gempush.yml` already creates.
-  - SPOT ATOMs, host apps, frontends and installers: the GitLab Generic package registry, under `sbom/<version>/`, linked from the release or tag.
+  - SPOT ATOMs, host apps, frontends and installers: the GitLab Generic package registry, under `sbom/<version>/`, linked from the release or tag (see "Amendment 2026-12-14" below).
   - Every SBOM has a `.sha256` file next to it. SBOMs are kept forever, never expired.
   - Nothing is attached to the image as an OCI artefact.
 - **No SBOM blocks publishing.** This applies to ATOMs and images alike. A missing SBOM fails the same way a failed licence gate does, because the gate can't run without it.
@@ -62,3 +62,12 @@ Decided in the wayfinder ticket [SBOM generation and maintenance for ATOMs, host
 - thecore_devcontainer#26 changes: the gem SBOM comes from our writer, Trivy covers only the image, and a failed SBOM blocks the push.
 - Point 7 of ADR 0043 in the MyTask host repo (a syft SBOM kept for 24 months) is superseded by this ADR.
 - New term in `GLOSSARY.md`: **Installation SBOM**.
+
+## Amendment 2026-12-14: a GitLab Release per version, as on GitHub
+
+On GitLab the SBOM was stored in the Generic package registry, but nothing linked it from a release, and the job artifacts that showed it next to the pipeline expire after 30 days. Now each GitLab release is equivalent to a GitHub release (ADR 0006 dual CI):
+
+- the line's `ci/bin/gitlab-release store` uploads the SBOM and its `.sha256` (package `sbom`) and the JUnit report of the test job (package `test-reports`, `<name>-<version>-<report>.xml`), version `<version>`, before the gem or image is published;
+- `ci/bin/gitlab-release release`, after publishing, creates the GitLab Release `<version>` (its tag on the published commit when missing) with one asset link per stored file, so `<project>/-/releases/<version>` lists the same files as a GitHub release.
+
+SPOT ATOMs get it from the line's `atom-ci-publish` and `atom-ci-release` jobs at their next release; a host app with an SBOM job calls the same script from its `build` job and a `release` job after it (the MyTask IMAS host first). Both steps are re-runnable: a file already stored with the same sha256 is not uploaded again, an existing Release only gets the links it lacks. The job artifacts keep expiring after 30 days: the package registry is the permanent copy, so no `expire_in: never` on the SBOM job, which runs at every moment and would keep every branch's SBOM forever.
