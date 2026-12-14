@@ -6,7 +6,7 @@ Thecore uses ActionCable for real-time WebSocket communication, on Solid Cable i
 
 Connect to `/cable` with the user's JWT in the query (`/cable?token=<jwt>`), or a machine token (thecore-spot-overrides): the WebSocket accepts the same machine tokens as REST, stored as `access_token_digest` or legacy `encrypted_access_token` (thecore_backend_commons 3.19.0). A JWT must carry `exp`. A locked user is refused, and their open connections are closed when they are locked.
 
-**Allowed origins** (thecore_backend_commons 3.20.0): automatic. The backend accepts its own origin, the frontend at `FRONTEND_URL`, the local dev servers (`http://localhost:5173`, `:3000`, `:8080`, also on `127.0.0.1`), clients sending no `Origin` and `file://`; `ACTION_CABLE_ALLOWED_ORIGINS` (comma-separated) only adds extra frontends. See [DEPLOYMENT.md, Frontend origins](DEPLOYMENT.md#frontend-origins-cors-and-websockets).
+**Allowed origins** (thecore_backend_commons 3.20.0/3.21.0): automatic. The backend accepts its own origin, every frontend on a sibling subdomain of the backend (same scheme), the frontend(s) at `FRONTEND_URL`, the local dev servers (`http://localhost:5173`, `:3000`, `:8080`, also on `127.0.0.1`), clients sending no `Origin` and `file://`; `ACTION_CABLE_ALLOWED_ORIGINS` (comma-separated) only adds frontends on another domain. See [DEPLOYMENT.md, Frontend origins](DEPLOYMENT.md#frontend-origins-cors-and-websockets).
 
 > **See also:** [GUIDE.md §4.6](GUIDE.md#46-add-a-root-action) for how root actions use ActionCable to push live updates to dashboard views.
 

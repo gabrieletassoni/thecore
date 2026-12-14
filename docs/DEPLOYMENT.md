@@ -52,18 +52,29 @@ user's name.
 
 | Origin | Where it comes from |
 | --- | --- |
-| the frontend | `FRONTEND_URL`, the variable every installation already sets (`https://app.company.com/login` gives `https://app.company.com`) |
 | the backend itself | its own address, also as seen through a reverse proxy (`X-Forwarded-Proto` / `X-Forwarded-Host`) |
+| every frontend on a sibling subdomain (3.21.0) | the backend's own address: backend `api.company.com` accepts `https://planner.company.com`, `https://maintainer.company.com`, ... |
+| the frontend(s) in `FRONTEND_URL` | the variable every installation already sets, one URL or a comma-separated list (`https://app.company.com/login` gives `https://app.company.com`) |
 | local frontend dev servers | `http://localhost:5173`, `:3000`, `:8080` and the same on `127.0.0.1` |
 | native and mobile apps | no `Origin` header, or `file://` |
 
-**`ACTION_CABLE_ALLOWED_ORIGINS` is only for extra frontends**, never required. Example: a second
-frontend on another subdomain.
+**The sibling rule.** A sibling is any address that ends with the backend's address minus its first
+part, on the same scheme: for the backend `mytask-admin.labs.company.com`, every
+`https://<something>.labs.company.com`. Look-alikes are refused (`https://xlabs.company.com`,
+`https://planner.labs.company.com.attacker.io`), and so is `http://` when the backend is on
+`https://`. There is no sibling rule when the backend is reached by IP address (`https://10.0.0.5`)
+or by a one-word name (`https://backend`): there only the addresses above count. Why this is safe
+enough: the WebSocket is authenticated by the user's token anyway; the origin check is an extra
+defence against *other* websites, and whoever controls a subdomain of the installation's domain
+already controls the installation's domain.
+
+**`ACTION_CABLE_ALLOWED_ORIGINS` is only for frontends on another domain**, never required.
+Example: the backend at `api.company.com` and a frontend at `app.partner.com`.
 
 ```env
 FRONTEND_URL=https://app.company.com
-# only if a second frontend opens the WebSocket too:
-ACTION_CABLE_ALLOWED_ORIGINS=https://admin.company.com
+# only for a frontend on another domain (or list it in FRONTEND_URL):
+ACTION_CABLE_ALLOWED_ORIGINS=https://app.partner.com
 ```
 
 A blank or invalid `FRONTEND_URL` is reported as a warning in the backend log at boot. A refused
@@ -81,8 +92,10 @@ on the customer's proxy. Check only that:
   the backend logs `Failed to upgrade to WebSocket`;
 - `FRONTEND_URL` is the address users type in the browser for the frontend.
 
-If the proxy rewrites the `Host` or drops `X-Forwarded-*`, the backend may not recognise its own
-public address: the frontend still works, because its origin comes from `FRONTEND_URL`.
+The backend recognises its own public address (and so its sibling frontends) from the `Host`
+header, or `X-Forwarded-Host` / `X-Forwarded-Proto` when a proxy sets them: proxies forward `Host`
+unchanged by default. If a proxy rewrites it or drops `X-Forwarded-Proto` in front of an `https`
+site, the frontend in `FRONTEND_URL` still works; list the other frontends there too.
 
 Quick check from any machine (expects `101 Switching Protocols` for the frontend and a refusal for
 any other site):
