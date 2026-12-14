@@ -89,6 +89,10 @@ Then the SBOM, its `.sha256` and the JUnit report are kept forever with the vers
   counts as stored. Job token only (`CI_JOB_TOKEN`); a backfill by hand sets `ATOM_CI_GITLAB_TOKEN`
   (api scope) and `--name`, `--version`, `--ref` (`ruby ci/scripts/gitlab_release.rb`, header).
 
+GitLab reads this line's files through raw.githubusercontent.com, which serves a copy up to
+5 minutes old: a release pushed in the first minutes after a push to this branch runs the previous
+jobs (check with the project's CI lint, `include_merged_yaml`, before releasing a canary).
+
 GitLab only: `ATOM_CI_PUBLISH_DRY_RUN` set on a publish job uploads to packages `sbom-dry-run` and
 `test-reports-dry-run` instead, pushes no gem and creates no Release (a canary aid; publish still
 runs only where its rules allow).
