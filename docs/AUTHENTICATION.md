@@ -318,7 +318,7 @@ Set them in the installation's environment (the app container's env file), then 
 
 | Variable | Default | Effect | From |
 |---|---|---|---|
-| `ACTION_CABLE_ALLOWED_ORIGINS` | unset (nothing extra) | comma-separated exact origins (`scheme://host[:port]`, no path, no wildcard) of **extra** frontends whose pages may open the WebSocket at `/cable`. Never required: the backend's own origin, `FRONTEND_URL`'s origin, the local dev servers (`localhost`/`127.0.0.1` on 5173, 3000, 8080), pages without an `Origin` and `file://` are accepted by default (thecore_backend_commons 3.20.0; in 3.19.0 every other frontend had to be listed). See [DEPLOYMENT.md](DEPLOYMENT.md#frontend-origins-cors-and-websockets) | thecore_backend_commons |
+| `ACTION_CABLE_ALLOWED_ORIGINS` | unset (nothing extra) | comma-separated exact origins (`scheme://host[:port]`, no path, no wildcard) of frontends **on another domain** whose pages may open the WebSocket at `/cable`. Never required: the backend's own origin, its sibling subdomains on the same scheme (thecore_backend_commons 3.21.0), the origins in `FRONTEND_URL`, the local dev servers (`localhost`/`127.0.0.1` on 5173, 3000, 8080), pages without an `Origin` and `file://` are accepted by default (thecore_backend_commons 3.20.0; in 3.19.0 every other frontend had to be listed). See [DEPLOYMENT.md](DEPLOYMENT.md#frontend-origins-cors-and-websockets) | thecore_backend_commons |
 
 ### Failed-login limit
 
@@ -360,9 +360,10 @@ BASE_DOMAIN=company.com
 # SECRET_KEY_BASE=...                 # set by the installer, never in a committed file
 ALLOW_MULTISESSIONS=false
 
-# The frontend (its origin may open the WebSocket); extra frontends only in ACTION_CABLE_ALLOWED_ORIGINS
+# The frontend; frontends on sibling subdomains of the backend need nothing,
+# one on another domain goes in FRONTEND_URL (comma list) or ACTION_CABLE_ALLOWED_ORIGINS
 FRONTEND_URL=https://app.company.com
-# ACTION_CABLE_ALLOWED_ORIGINS=https://admin.company.com
+# ACTION_CABLE_ALLOWED_ORIGINS=https://app.partner.com
 
 # Failed-login limit
 THECORE_LOGIN_FAILURES_PER_MINUTE=20
