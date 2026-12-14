@@ -6,11 +6,12 @@ the line's files; documentation, ADRs and samples live on `master`.
 | File | What it is |
 | --- | --- |
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish` |
-| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
+| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
+| `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256` and JUnit report into the Generic package registry, and the GitLab Release linking them |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
@@ -74,10 +75,23 @@ The `sbom` job (`atom-ci-sbom` on GitLab) resolves the ATOM's own Gemfile with l
 installs it and writes `sbom/<gem>-<version>.cdx.json` plus `<…>.cdx.json.sha256` (`sha256sum`
 format), kept as a job artifact at every moment. At release, publish runs `ci/bin/sbom-verify`
 before pushing the gem: a missing SBOM, a wrong `.sha256` or an SBOM of another version blocks it.
-Then the SBOM and its `.sha256` are attached to the GitHub release (thecore_* ATOMs) or uploaded to
-the project's GitLab Generic package registry as package `sbom`, version `<version>` (SPOT ATOMs).
-GitLab only: `ATOM_CI_PUBLISH_DRY_RUN` set on a publish job uploads to package `sbom-dry-run`
-instead and pushes no gem (a canary aid; publish still runs only where its rules allow).
+Then the SBOM, its `.sha256` and the JUnit report are kept forever with the version:
+
+- GitHub (thecore_* ATOMs): assets of the GitHub release `<version>`.
+- GitLab (SPOT ATOMs): `ci/bin/gitlab-release store` in `atom-ci-publish` uploads them, before the
+  gem is pushed, to the project's Generic package registry (never expires): package `sbom` (the
+  SBOM and its `.sha256`) and package `test-reports` (`<gem>-<version>-<report>.xml`), version
+  `<version>`. After the push, `atom-ci-release` runs `ci/bin/gitlab-release release`: the GitLab
+  Release `<version>` (tag created on the published commit when missing) with one asset link per
+  stored file, so `<project>/-/releases/<version>` lists the same files as the GitHub release, each
+  also at `<project>/-/releases/<version>/downloads/<file>`. A job of its own, re-runnable alone:
+  an existing Release only gets the links it lacks, a file already stored with the same sha256
+  counts as stored. Job token only (`CI_JOB_TOKEN`); a backfill by hand sets `ATOM_CI_GITLAB_TOKEN`
+  (api scope) and `--name`, `--version`, `--ref` (`ruby ci/scripts/gitlab_release.rb`, header).
+
+GitLab only: `ATOM_CI_PUBLISH_DRY_RUN` set on a publish job uploads to packages `sbom-dry-run` and
+`test-reports-dry-run` instead, pushes no gem and creates no Release (a canary aid; publish still
+runs only where its rules allow).
 
 Supplier: `Gabriele Tassoni` on GitHub, `Bancolini` on GitLab, or `ATOM_CI_SBOM_SUPPLIER`.
 
@@ -88,6 +102,9 @@ SPDX id or expression): the SBOM is `sbom/<app>-<version>.cdx.json`, its `metada
 `application` named on the writer's command line (`--component-name NAME --component-version V
 [--component-licence L]...`, no purl, `bom-ref` `<app>@<version>`), and `dependencies[]` starts from
 the Gemfile's gems. `ci/bin/sbom-subject` prints what the SBOM describes (`gem|app <name> <version>`).
+A host app's image release runs `ci/bin/gitlab-release store` in its build job (before the image)
+and `ci/bin/gitlab-release release` in a job after it, with the JUnit report of its test job in
+`tmp/junit/` (`ATOM_CI_JUNIT_DIR`), when it writes one.
 
 Writer (`ruby ci/scripts/sbom_writer.rb --gemfile Gemfile --supplier NAME --output FILE
 [--gem-path DIR]... [--tool-version V] [--component-name NAME --component-version V
