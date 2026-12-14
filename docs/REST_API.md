@@ -44,8 +44,8 @@ A frontend served from another origin can call `/api/*`, `/cable` and the Active
 the API returns (downloads with `fetch`): `/rails/active_storage/*`, or `/blobs/*`, `/disk/*` and
 `/representations/*` on installations whose Active Storage prefix is `/` (every SPOT installation).
 Both the blob redirect (302) and the file it points to carry the CORS headers (model_driven_api
-3.25.2). The backend is the only one answering CORS, preflights included: the nginx in front of it
-adds no CORS headers. The server allows the origins in its `CORS_ORIGINS` setting (unset:
+3.25.2). The backend owns CORS, preflights included: an nginx in front of it must not add or answer CORS
+itself (duplicated `Access-Control-*` headers break browsers). The server allows the origins in its `CORS_ORIGINS` setting (unset:
 any origin); ask the backend team to add your frontend's origin (local dev servers included) on
 installations that restrict it. No cookies are sent cross-origin: use the `Bearer` token.
 
