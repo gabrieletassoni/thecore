@@ -737,7 +737,8 @@ release.
      or to RubyGems.org when `GITLAB_GEM_REPO_TARGET` isn't set.
    - **On the ATOM CI line** ([§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line)): the
      line's publish job does it on both platforms, only after every job is green, and stores the
-     gem SBOM with the release (GitHub release asset, or GitLab Generic package `sbom`). The GitLab
+     gem SBOM and the JUnit report with the release (GitHub release assets, or GitLab Generic
+     packages `sbom` and `test-reports` linked from the GitLab Release `<version>`). The GitLab
      job reads the gem server's credentials from `BANCOLINI_WRITABLE_GEMS_CREDENTIALS`.
 
    The gemspec's `allowed_push_host` must name the same server: `gem push` refuses any other.

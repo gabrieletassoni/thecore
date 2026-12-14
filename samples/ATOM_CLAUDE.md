@@ -212,8 +212,8 @@ the only branch that publishes, so work on another branch and merge into `releas
 
 1. Edit and test here.
 2. Bump `lib/<name>/version.rb` and push to `release/3`. The ATOM CI line publishes the new
-   version once every job is green (on GitHub it also tags it); a push that doesn't change the
-   version publishes nothing. The gem SBOM goes with it: a missing or mismatched SBOM blocks the
+   version once every job is green, then tags it and creates its release (GitHub or GitLab) with
+   the SBOM and the JUnit report; a push that doesn't change the version publishes nothing. The gem SBOM goes with it: a missing or mismatched SBOM blocks the
    release.
 3. Wait until the new version is on the gem server.
 4. In the host app: `bundle update <name> --conservative`, then commit the new `Gemfile.lock`
@@ -228,8 +228,9 @@ must name that same server (`gem push` refuses any other):
 - **A private gem server** (gems hosted on a GitLab instance): `.gitlab-ci.yml` sets
   `ATOM_CI_PUBLISH_TARGET` to the server's URL; the line's `atom-ci-publish` runs when
   `lib/*/version.rb` changes on `release/3`, with the credentials in the
-  `BANCOLINI_WRITABLE_GEMS_CREDENTIALS` CI/CD variable, and stores the SBOM in the project's
-  Generic package registry. `allowed_push_host` is that server's URL, and the host app declares the
+  `BANCOLINI_WRITABLE_GEMS_CREDENTIALS` CI/CD variable, and stores the SBOM, its `.sha256` and the
+  JUnit report in the project's Generic package registry; `atom-ci-release` then creates the GitLab
+  Release `<version>` (and its tag) linking them, like the GitHub release. `allowed_push_host` is that server's URL, and the host app declares the
   gem inside its `source "https://<server>/" do ... end` block.
 
 To move an ATOM to another gem server, change `allowed_push_host` and the caller's publish target
