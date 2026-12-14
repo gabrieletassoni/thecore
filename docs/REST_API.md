@@ -49,6 +49,8 @@ itself (duplicated `Access-Control-*` headers break browsers). The server allows
 any origin); ask the backend team to add your frontend's origin (local dev servers included) on
 installations that restrict it. No cookies are sent cross-origin: use the `Bearer` token.
 
+Why this is safe, what to check behind a reverse proxy and how WebSocket origins work: [DEPLOYMENT.md, Frontend origins](DEPLOYMENT.md#frontend-origins-cors-and-websockets).
+
 ## Standards
 
 | Concern | Library |
