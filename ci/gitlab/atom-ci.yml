@@ -13,9 +13,9 @@
 #
 # Moments: every branch pipeline (push, web, and the nightly schedule, which the Nightly watcher
 # creates outside the file) runs lint + test + sbom + security + licences; a push to release/3 that changes the version
-# also publishes, only if every job is green (needs), with the SBOM uploaded to the project's Generic
-# package registry under sbom/<version>/ (ADR 0016). Security (thecore#26): brakeman blocks at
-# every moment, bundler-audit at release and nightly (ci/bin/security, shared with GitHub). GitLab
+# also publishes, only if every job is green (needs), with the SBOM and the JUnit report uploaded to
+# the project's Generic package registry and linked from the GitLab Release <version>, the
+# equivalent of the GitHub release (ADR 0016). Security (thecore#26): brakeman blocks at every moment, bundler-audit at release and nightly (ci/bin/security, shared with GitHub). GitLab
 # SAST + Secret Detection are report-only: never in atom-ci-publish's needs. A caller that still
 # includes the two templates itself can drop them: they come from here.
 
@@ -188,19 +188,11 @@ atom-ci-publish:
     - !reference [.atom-ci, before_script]
   script:
     # No SBOM, no publishing: the SBOM is checked and stored before the gem is pushed. The Generic
-    # package registry keeps it (and its .sha256) forever under sbom/<version>/.
+    # package registry keeps it forever: package sbom (SBOM + .sha256) and package test-reports
+    # (the JUnit report of atom-ci-test), version <version> (ci/bin/gitlab-release).
+    - .atom-ci/ci/bin/sbom-verify
+    - .atom-ci/ci/bin/gitlab-release store
     - |
-      sbom="$(.atom-ci/ci/bin/sbom-verify)"
-      version="$(ruby -e 'print Gem::Specification.load(Dir["*.gemspec"].first).version')"
-      package="sbom"
-      if [ -n "${ATOM_CI_PUBLISH_DRY_RUN:-}" ]; then package="sbom-dry-run"; fi
-      for f in "$sbom" "$sbom.sha256"; do
-        curl --fail-with-body --silent --show-error --retry 3 --header "JOB-TOKEN: $CI_JOB_TOKEN" \
-          --upload-file "$f" \
-          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/$package/$version/$(basename "$f")"
-        echo
-      done
-      echo "SBOM stored: $CI_PROJECT_URL/-/packages (generic package $package $version)"
       if [ -n "${ATOM_CI_PUBLISH_DRY_RUN:-}" ]; then
         echo "ATOM_CI_PUBLISH_DRY_RUN set: the gem is not published."
         exit 0
@@ -218,3 +210,18 @@ atom-ci-publish:
     paths:
       - tmp/junit/
       - sbom/
+
+# The GitLab Release of the published version, the equivalent of the GitHub release: tag <version>
+# on the published commit, with links to the stored SBOM, .sha256 and JUnit report. A job of its
+# own so a failure here is retried alone, never by pushing the gem again; re-running it only adds
+# missing links. The tag pipeline it triggers runs nothing (every job here skips tags).
+atom-ci-release:
+  extends: .atom-ci-retry
+  image: $ATOM_CI_JOB_IMAGE
+  stage: release
+  needs: [atom-ci-publish]
+  rules: !reference [atom-ci-publish, rules]
+  before_script:
+    - !reference [.atom-ci, before_script]
+  script:
+    - .atom-ci/ci/bin/gitlab-release release

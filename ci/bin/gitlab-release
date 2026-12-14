@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# GitLab release evidence of the ATOM CI line (ADR 0016): `store` uploads the SBOM, its .sha256 and
+# the JUnit report to the project's Generic package registry (kept forever), `release` creates the
+# GitLab Release <version> linking them. Used by atom-ci-publish / atom-ci-release and by host
+# apps' build / release jobs. Options and environment: ci/scripts/gitlab_release.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/gitlab_release.rb" "$@"
