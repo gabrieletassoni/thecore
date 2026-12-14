@@ -22,6 +22,7 @@ Start with **WALKTHROUGH.md** if you are new to Thecore. Use **GUIDE.md** as you
 | [AUTHENTICATION.md](AUTHENTICATION.md) | How to turn on each sign-in method: local password, first admin, locked users, LDAP/Active Directory, Google, Microsoft Entra ID, API login, email OTP, failed-login limit |
 | [REST_API.md](REST_API.md) | REST API: authentication, CRUD endpoints, search, schema, DSL, translations |
 | [ACTIONCABLE.md](ACTIONCABLE.md) | ActionCable: topics, namespaces, Ruby and JavaScript client examples |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Deploying a backend: frontend origins (CORS and WebSockets), reverse proxies |
 
 ---
 

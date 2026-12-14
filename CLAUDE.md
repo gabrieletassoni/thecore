@@ -5,7 +5,7 @@
 ## Where things are
 
 ```
-docs/            developer docs (GUIDE, WALKTHROUGH, AUTHENTICATION, REST_API, ACTIONCABLE, REACT_FRONTEND*,
+docs/            developer docs (GUIDE, WALKTHROUGH, AUTHENTICATION, REST_API, ACTIONCABLE, DEPLOYMENT, REACT_FRONTEND*,
                  SETUP_VSCODE*), SUMMARY.md (index), index.html (hand-edited landing page),
                  GUIDE.html/WALKTHROUGH.html (render the .md in the browser), images/, adr/, agents/
 plugins/        Claude Code plugins of the marketplace in .claude-plugin/ (thecore-skills: behaviour-inventory)

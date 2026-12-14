@@ -14,6 +14,7 @@ thecore/
 │   ├── AUTHENTICATION.md         # Auth integrations: Local, LDAP, Google, Entra ID
 │   ├── REST_API.md               # REST API reference (JWT, Ransack, filters, uploads)
 │   ├── ACTIONCABLE.md            # WebSocket/ActionCable channel documentation
+│   ├── DEPLOYMENT.md             # deploying a backend: frontend origins (CORS, WebSockets), reverse proxies
 │   ├── REACT_FRONTEND.md         # React frontend reference (thecore-auth library)
 │   ├── REACT_FRONTEND_WALKTHROUGH.md # React frontend tutorial (+ .html renderer)
 │   ├── SETUP_VSCODE.md           # DevContainer philosophy overview
@@ -119,6 +120,7 @@ When asked to modify or extend documentation:
 | Authentication docs | `docs/AUTHENTICATION.md` |
 | REST API docs | `docs/REST_API.md` |
 | WebSocket docs | `docs/ACTIONCABLE.md` |
+| Deployment: frontend origins (CORS, WebSocket origins), reverse proxies | `docs/DEPLOYMENT.md` |
 | DevContainer setup | `docs/SETUP_VSCODE*.md` |
 | Landing page | `docs/index.html` (hand-edited HTML) |
 | Doc index | `docs/SUMMARY.md` |

@@ -318,7 +318,7 @@ Set them in the installation's environment (the app container's env file), then 
 
 | Variable | Default | Effect | From |
 |---|---|---|---|
-| `ACTION_CABLE_ALLOWED_ORIGINS` | unset (only the backend's own origin) | comma-separated exact origins (`scheme://host[:port]`, no path, no wildcard) whose pages may open the WebSocket at `/cable`, besides the backend's own origin, pages without an `Origin` (native clients) and `file://`. **A frontend served from another host, subdomain or port must be listed**, or its WebSocket is refused (`Request origin not allowed` in the log). Behind a TLS-terminating proxy, `X-Forwarded-Proto` must reach the app. Before thecore_backend_commons 3.19.0 every `http(s)://` origin was accepted | thecore_backend_commons |
+| `ACTION_CABLE_ALLOWED_ORIGINS` | unset (nothing extra) | comma-separated exact origins (`scheme://host[:port]`, no path, no wildcard) of **extra** frontends whose pages may open the WebSocket at `/cable`. Never required: the backend's own origin, `FRONTEND_URL`'s origin, the local dev servers (`localhost`/`127.0.0.1` on 5173, 3000, 8080), pages without an `Origin` and `file://` are accepted by default (thecore_backend_commons 3.20.0; in 3.19.0 every other frontend had to be listed). See [DEPLOYMENT.md](DEPLOYMENT.md#frontend-origins-cors-and-websockets) | thecore_backend_commons |
 
 ### Failed-login limit
 
@@ -360,8 +360,9 @@ BASE_DOMAIN=company.com
 # SECRET_KEY_BASE=...                 # set by the installer, never in a committed file
 ALLOW_MULTISESSIONS=false
 
-# Frontends on another origin that open the WebSocket
-ACTION_CABLE_ALLOWED_ORIGINS=https://app.company.com
+# The frontend (its origin may open the WebSocket); extra frontends only in ACTION_CABLE_ALLOWED_ORIGINS
+FRONTEND_URL=https://app.company.com
+# ACTION_CABLE_ALLOWED_ORIGINS=https://admin.company.com
 
 # Failed-login limit
 THECORE_LOGIN_FAILURES_PER_MINUTE=20
