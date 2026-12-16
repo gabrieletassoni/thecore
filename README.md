@@ -62,7 +62,7 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 | Moment | GitHub | GitLab | Jobs |
 | --- | --- | --- | --- |
 | Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, licences |
-| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/*/version.rb` | lint, test, sbom, security, licences, then publish only if all are green |
+| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, licences, then publish only if all are green |
 | Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, licences, dependencies resolved fresh |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds

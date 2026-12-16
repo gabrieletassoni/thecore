@@ -169,7 +169,8 @@ atom-ci-licences:
     paths:
       - licences/
 
-# Release moment: a push to release/3 that changes lib/*/version.rb. Needs every job, so a red job
+# Release moment: a push to release/3 that changes lib/**/version.rb (any depth: a namespaced gem
+# such as myprint-models keeps it in lib/myprint/models/). Needs every job, so a red job
 # never publishes. The published version's JUnit report stays as never-expiring evidence.
 atom-ci-publish:
   extends: .atom-ci-retry
@@ -181,7 +182,7 @@ atom-ci-publish:
       when: never
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "release/3"
       changes:
-        - lib/*/version.rb
+        - lib/**/version.rb
   variables:
     GEM_HOST_API_KEY: $BANCOLINI_WRITABLE_GEMS_CREDENTIALS
   before_script:
