@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# CycloneDX JSON 1.7 schema validation of SBOM files (ADR 0016); see ci/scripts/sbom_validate.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/sbom_validate.rb" "$@"
