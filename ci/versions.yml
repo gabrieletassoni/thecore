@@ -18,3 +18,9 @@ variables:
   # dates come with its release: bump it to get new ones.
   ATOM_CI_BRAKEMAN_VERSION: "8.1.1"
   ATOM_CI_BUNDLER_AUDIT_VERSION: "0.9.3"
+  # Trivy (ADR 0016): image SBOMs and scans of the image build (thecore_devcontainer) and the installer
+  # CI. The image by the digest of its multi-arch index, never by tag alone (thecore#37, after the
+  # GHSA-69fq-xp46-6x23 supply-chain compromise); the version is the tag next to it. A bump changes
+  # both lines; thecore_devcontainer's drift check (bin/check-ci-versions) holds its Trivy to them.
+  ATOM_CI_TRIVY_VERSION: "0.75.0"
+  ATOM_CI_TRIVY_IMAGE: "aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa"
