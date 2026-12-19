@@ -153,6 +153,44 @@ class GitlabReleaseTest < Minitest::Test
     assert @gitlab.packages.key?("security-reports/1.2.3/demo_atom-1.2.3-licences.txt")
   end
 
+  # A host app's image SBOM, written by thecore_devcontainer's docker-build.sh (its #26) next to the
+  # gem SBOM: its .sha256 names it, so it keeps its own name in the package.
+  def add_image_sbom(sha256: true)
+    File.write(File.join(@dir, "sbom/image-backend-1.2.3.cdx.json"), '{"bomFormat":"CycloneDX","specVersion":"1.7"}')
+    File.write(File.join(@dir, "sbom/image-backend-1.2.3.cdx.json.sha256"), "def  image-backend-1.2.3.cdx.json\n") if sha256
+  end
+
+  def test_store_uploads_an_image_sbom_and_its_sha256_to_the_sbom_package_under_their_own_names
+    add_image_sbom
+    out, code = run_script("store")
+
+    assert_equal 0, code, out
+    assert_equal %w[sbom/1.2.3/demo_atom-1.2.3.cdx.json sbom/1.2.3/demo_atom-1.2.3.cdx.json.sha256
+                    sbom/1.2.3/image-backend-1.2.3.cdx.json sbom/1.2.3/image-backend-1.2.3.cdx.json.sha256],
+                 @gitlab.packages.keys.grep(%r{\Asbom/}).sort
+    assert_equal "def  image-backend-1.2.3.cdx.json\n", @gitlab.packages["sbom/1.2.3/image-backend-1.2.3.cdx.json.sha256"]
+  end
+
+  def test_release_links_the_image_sbom
+    add_image_sbom
+    out, code = run_script("release")
+
+    assert_equal 0, code, out
+    links = @gitlab.releases.fetch("1.2.3").dig("assets", "links")
+    link = links.find { |l| l["name"] == "image-backend-1.2.3.cdx.json" }
+    assert_equal "#{@gitlab.url}/projects/42/packages/generic/sbom/1.2.3/image-backend-1.2.3.cdx.json", link["url"]
+    assert(links.any? { |l| l["name"] == "image-backend-1.2.3.cdx.json.sha256" })
+  end
+
+  def test_store_fails_when_an_image_sbom_has_no_sha256
+    add_image_sbom(sha256: false)
+    out, code = run_script("store")
+
+    assert_equal 1, code, out
+    assert_match(/image-backend-1.2.3.cdx.json.sha256 is missing/, out)
+    assert_empty @gitlab.packages
+  end
+
   def test_store_without_a_junit_report_stores_the_sbom_only
     FileUtils.rm_rf(File.join(@dir, "tmp/junit"))
     out, code = run_script("store")

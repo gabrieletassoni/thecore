@@ -113,7 +113,14 @@ the Gemfile's gems. `ci/bin/sbom-subject` prints what the SBOM describes (`gem|a
 A host app's image release runs `ci/bin/gitlab-release store` in its build job (before the image)
 and `ci/bin/gitlab-release release` in a job after it, with the JUnit report of its test job in
 `tmp/junit/` (`ATOM_CI_JUNIT_DIR`), when it writes one, and the Security reports in
-`security-reports/` when it has them (none: nothing is linked, as before).
+`security-reports/` when it has them (none: nothing is linked, as before). Its image SBOM
+(thecore_devcontainer#26: `docker-build.sh` writes `sbom/image-<repo>-<version>.cdx.json` + `.sha256`,
+CycloneDX 1.7 by the Trivy pinned here, and the scan `security-reports/trivy-image-<repo>.json`
+after the push) goes the same way: every other `*.cdx.json` in `sbom/` is stored in package `sbom`
+under its own name together with its `.sha256` (which names it), and is linked from the Release; one
+without its `.sha256` fails `store`. So the host runs `store` again after the image (in its release
+job, with the build job's `sbom/` and `security-reports/` as artifacts): files already stored count
+as stored.
 
 Writer (`ruby ci/scripts/sbom_writer.rb --gemfile Gemfile --supplier NAME --output FILE
 [--gem-path DIR]... [--tool-version V] [--component-name NAME --component-version V
