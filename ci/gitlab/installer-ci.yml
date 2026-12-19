@@ -106,6 +106,8 @@ installer-ci-image-sboms:
         count=$((count + 1))
       done < installation/generate.txt
       rm -rf "$DOCKER_CONFIG"
+      # Trivy runs as root; the next job (ATOM_CI_JOB_IMAGE, not root) writes the .sha256 files here.
+      chmod -R a+rwX sbom
       echo "$count image SBOMs generated"
   artifacts:
     expire_in: 30 days
