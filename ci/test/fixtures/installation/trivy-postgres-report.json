@@ -1,0 +1,321 @@
+{
+  "SchemaVersion": 2,
+  "Trivy": {
+    "Version": "0.75.0"
+  },
+  "ReportID": "01a28eb3-0940-7959-a127-bfece7a92af4",
+  "CreatedAt": "2026-12-19T14:27:07.712613796Z",
+  "ArtifactName": "nightly/sbom/image-postgres-15-bookworm.cdx.json",
+  "ArtifactType": "cyclonedx",
+  "Metadata": {
+    "OS": {
+      "Family": "debian",
+      "Name": "12.15"
+    },
+    "ImageID": "sha256:dc60d855bb81ae603b9b77fb3235045b4b0119aa0cb27cca9faeb933f4167d8d"
+  },
+  "Results": [
+    {
+      "Target": "nightly/sbom/image-postgres-15-bookworm.cdx.json (debian 12.15)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2026-91094",
+          "PkgID": "dpkg@1.21.23",
+          "PkgName": "dpkg",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/dpkg@1.21.23?arch=amd64&distro=debian-12.15",
+            "UID": "7051af32b4854c5c",
+            "BOMRef": "pkg:deb/debian/dpkg@1.21.23?arch=amd64&distro=debian-12.15"
+          },
+          "InstalledVersion": "1.21.23",
+          "Status": "fix_deferred",
+          "Layer": {
+            "Digest": "sha256:4f533ded413922a274cb1da49863b31e97ccade8007d1238b7644a7534bc3200",
+            "DiffID": "sha256:ec942b7e34ffedd8bc90eaa194d0b91defc1448e9ba4e797e025c7fcb0bbc7c2"
+          },
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-91094",
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "Fingerprint": "sha256:f1500a649fa3536ddb1c7605dd36644a8c4f0cba29bf3fb475f92d9cf6115759",
+          "Title": "dpkg: dpkg: Arbitrary file modification or deletion via symlink traversal in quilt packages",
+          "Description": "A directory traversal bug was discovered when unpacking 3.0 (quilt) source packages, where the packaging tarball could contain the quilt database directory (.pc) with attacker controlled symlinks, whe",
+          "Severity": "HIGH",
+          "CweIDs": [
+            "CWE-22"
+          ],
+          "VendorSeverity": {
+            "redhat": 3,
+            "ubuntu": 2
+          },
+          "CVSS": {
+            "redhat": {
+              "V3Vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:H",
+              "V3Score": 7.1
+            }
+          },
+          "References": [
+            "https://access.redhat.com/security/cve/CVE-2026-91094",
+            "https://git.dpkg.org/cgit/dpkg/dpkg.git/commit/?id=2a31760bc2a968878700476c1de5b8ea7809e460"
+          ],
+          "PublishedDate": "2026-11-13T14:18:01.67Z",
+          "LastModifiedDate": "2026-11-23T16:23:46.227Z"
+        },
+        {
+          "VulnerabilityID": "CVE-2025-7458",
+          "PkgID": "libsqlite3-0@3.40.1-2+deb12u2",
+          "PkgName": "libsqlite3-0",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/libsqlite3-0@3.40.1-2%2Bdeb12u2?arch=amd64&distro=debian-12.15",
+            "UID": "2e59e7ca2013820",
+            "BOMRef": "pkg:deb/debian/libsqlite3-0@3.40.1-2%2Bdeb12u2?arch=amd64&distro=debian-12.15"
+          },
+          "InstalledVersion": "3.40.1-2+deb12u2",
+          "Status": "affected",
+          "Layer": {
+            "Digest": "sha256:6525b7af28aa96561c6b2cbcf31aeb03b44d762eeddc08cfd0b529180b384316",
+            "DiffID": "sha256:029d06bf34af11b0a55f197dd7e663310f174df3356df694347d39064a6759b5"
+          },
+          "SeveritySource": "nvd",
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2025-7458",
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "Fingerprint": "sha256:4dd247bb52d47f9562e5f37de37c58bbb56dd1d084d346acffd0274b16e2ddaa",
+          "Title": "sqlite: SQLite integer overflow",
+          "Description": "An integer overflow in the sqlite3KeyInfoFromExprList function in SQLite versions 3.39.2 through 3.41.1 allows an attacker with the ability to execute arbitrary SQL statements to cause a denial of ser",
+          "Severity": "CRITICAL",
+          "CweIDs": [
+            "CWE-190"
+          ],
+          "VendorSeverity": {
+            "bitnami": 4,
+            "cbl-mariner": 2,
+            "nvd": 4,
+            "redhat": 2
+          },
+          "CVSS": {
+            "bitnami": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H",
+              "V3Score": 9.1
+            },
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H",
+              "V3Score": 9.1
+            },
+            "redhat": {
+              "V3Vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:L",
+              "V3Score": 6.1
+            }
+          },
+          "References": [
+            "https://access.redhat.com/security/cve/CVE-2025-7458",
+            "https://nvd.nist.gov/vuln/detail/CVE-2025-7458"
+          ],
+          "PublishedDate": "2025-07-29T13:15:28.953Z",
+          "LastModifiedDate": "2026-06-17T10:04:59.89Z"
+        }
+      ]
+    },
+    {
+      "Target": "usr/local/bin/gosu",
+      "Class": "lang-pkgs",
+      "Type": "gobinary",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2025-61726",
+          "VendorIDs": [
+            "GO-2026-4341"
+          ],
+          "PkgID": "stdlib@v1.24.6",
+          "PkgName": "stdlib",
+          "PkgIdentifier": {
+            "PURL": "pkg:golang/stdlib@v1.24.6",
+            "UID": "ab54d938a60e3353",
+            "BOMRef": "pkg:golang/stdlib@v1.24.6"
+          },
+          "InstalledVersion": "v1.24.6",
+          "FixedVersion": "1.24.12, 1.25.6",
+          "Status": "fixed",
+          "Layer": {
+            "Digest": "sha256:bd8c7207ab98b07651d7989262421c02400397d54103f8a7fa42edd2bc080e9c",
+            "DiffID": "sha256:491a3b1281441f583888dcdf797849e080cc3a9e7322f91a96dfcb61602920aa"
+          },
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2025-61726",
+          "DataSource": {
+            "ID": "govulndb",
+            "Name": "The Go Vulnerability Database",
+            "URL": "https://pkg.go.dev/vuln/"
+          },
+          "Fingerprint": "sha256:eaccb1add56df3a1771ae249613b4e8e0934a95a0861e5455deaafc4b2c9f6c5",
+          "Title": "golang: net/url: Memory exhaustion in query parameter parsing in net/url",
+          "Description": "The net/url package does not set a limit on the number of query parameters in a query. While the maximum size of query parameters in URLs is generally limited by the maximum request header size, the n",
+          "Severity": "HIGH",
+          "CweIDs": [
+            "CWE-770"
+          ],
+          "VendorSeverity": {
+            "alma": 3,
+            "amazon": 3,
+            "azure": 2,
+            "bitnami": 3,
+            "cbl-mariner": 2,
+            "oracle-oval": 3,
+            "photon": 3,
+            "redhat": 3,
+            "rocky": 3
+          },
+          "CVSS": {
+            "bitnami": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+              "V3Score": 7.5
+            },
+            "redhat": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+              "V3Score": 7.5
+            }
+          },
+          "References": [
+            "https://access.redhat.com/errata/RHSA-2026:10096",
+            "https://access.redhat.com/errata/RHSA-2026:10104"
+          ],
+          "PublishedDate": "2026-01-28T20:16:09.713Z",
+          "LastModifiedDate": "2026-09-17T12:17:11.443Z"
+        },
+        {
+          "VulnerabilityID": "CVE-2025-47912",
+          "VendorIDs": [
+            "GO-2025-4010"
+          ],
+          "PkgID": "stdlib@v1.24.6",
+          "PkgName": "stdlib",
+          "PkgIdentifier": {
+            "PURL": "pkg:golang/stdlib@v1.24.6",
+            "UID": "ab54d938a60e3353",
+            "BOMRef": "pkg:golang/stdlib@v1.24.6"
+          },
+          "InstalledVersion": "v1.24.6",
+          "FixedVersion": "1.24.8, 1.25.2",
+          "Status": "fixed",
+          "Layer": {
+            "Digest": "sha256:bd8c7207ab98b07651d7989262421c02400397d54103f8a7fa42edd2bc080e9c",
+            "DiffID": "sha256:491a3b1281441f583888dcdf797849e080cc3a9e7322f91a96dfcb61602920aa"
+          },
+          "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2025-47912",
+          "DataSource": {
+            "ID": "govulndb",
+            "Name": "The Go Vulnerability Database",
+            "URL": "https://pkg.go.dev/vuln/"
+          },
+          "Fingerprint": "sha256:03b3853ed1803aa6a0ba7269c864676312431e0acabbd02f142630bf2ad1f8f2",
+          "Title": "net/url: Insufficient validation of bracketed IPv6 hostnames in net/url",
+          "Description": "The Parse function permits values other than IPv6 addresses to be included in square brackets within the host component of a URL. RFC 3986 permits IPv6 addresses to be included within the host compone",
+          "Severity": "MEDIUM",
+          "VendorSeverity": {
+            "amazon": 3,
+            "bitnami": 2,
+            "photon": 2,
+            "redhat": 2
+          },
+          "CVSS": {
+            "bitnami": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+              "V3Score": 5.3
+            },
+            "redhat": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+              "V3Score": 5.3
+            }
+          },
+          "References": [
+            "http://www.openwall.com/lists/oss-security/2025/10/08/1",
+            "https://access.redhat.com/security/cve/CVE-2025-47912"
+          ],
+          "PublishedDate": "2025-10-29T23:16:18.187Z",
+          "LastModifiedDate": "2026-10-08T10:10:00.227Z"
+        }
+      ],
+      "ExperimentalModifiedFindings": [
+        {
+          "Type": "vulnerability",
+          "Status": "ignored",
+          "Statement": "Fixed in the next gosu, accepted until the installer release",
+          "Source": ".trivyignore.yaml",
+          "Finding": {
+            "VulnerabilityID": "CVE-2025-68121",
+            "VendorIDs": [
+              "GO-2026-4337"
+            ],
+            "PkgID": "stdlib@v1.24.6",
+            "PkgName": "stdlib",
+            "PkgIdentifier": {
+              "PURL": "pkg:golang/stdlib@v1.24.6",
+              "UID": "ab54d938a60e3353",
+              "BOMRef": "pkg:golang/stdlib@v1.24.6"
+            },
+            "InstalledVersion": "v1.24.6",
+            "FixedVersion": "1.24.13, 1.25.7, 1.26.0-rc.3",
+            "Status": "fixed",
+            "Layer": {
+              "Digest": "sha256:bd8c7207ab98b07651d7989262421c02400397d54103f8a7fa42edd2bc080e9c",
+              "DiffID": "sha256:491a3b1281441f583888dcdf797849e080cc3a9e7322f91a96dfcb61602920aa"
+            },
+            "SeveritySource": "nvd",
+            "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2025-68121",
+            "DataSource": {
+              "ID": "govulndb",
+              "Name": "The Go Vulnerability Database",
+              "URL": "https://pkg.go.dev/vuln/"
+            },
+            "Fingerprint": "sha256:312b5a428c68a41025aff3a0f6e21090ee472d6a3e62086246cf36929ba2903e",
+            "Title": "crypto/tls: crypto/tls: Incorrect certificate validation during TLS session resumption",
+            "Description": "During session resumption in crypto/tls, if the underlying Config has its ClientCAs or RootCAs fields mutated between the initial handshake and the resumed handshake, the resumed handshake may succeed",
+            "Severity": "CRITICAL",
+            "CweIDs": [
+              "CWE-295"
+            ],
+            "VendorSeverity": {
+              "alma": 3,
+              "amazon": 3,
+              "azure": 2,
+              "bitnami": 4,
+              "cbl-mariner": 2,
+              "nvd": 4,
+              "oracle-oval": 3,
+              "photon": 4,
+              "redhat": 2,
+              "rocky": 3,
+              "ubuntu": 2
+            },
+            "CVSS": {
+              "bitnami": {
+                "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+                "V3Score": 9.1
+              },
+              "nvd": {
+                "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+                "V3Score": 10
+              },
+              "redhat": {
+                "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+                "V3Score": 7.4
+              }
+            },
+            "References": [
+              "https://access.redhat.com/errata/RHSA-2026:4177",
+              "https://access.redhat.com/security/cve/CVE-2025-68121"
+            ],
+            "PublishedDate": "2026-02-05T18:16:10.857Z",
+            "LastModifiedDate": "2026-06-17T09:58:33.833Z"
+          }
+        }
+      ]
+    }
+  ]
+}
