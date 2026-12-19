@@ -6,7 +6,9 @@
 # Release tagged with the version links them as its assets.
 #
 #   ruby gitlab_release.rb store   [options]   upload the files (package `sbom` for the SBOM and
-#                                              its .sha256, package `test-reports` for JUnit,
+#                                              its .sha256, plus every other *.cdx.json of the
+#                                              SBOM dir with its .sha256 under their own names, e.g.
+#                                              a host's image SBOM; package `test-reports` for JUnit,
 #                                              package `security-reports` for the Security reports)
 #   ruby gitlab_release.rb release [options]   create the Release <version> (tag created on
 #                                              --ref when missing) with a link per stored file,
@@ -71,6 +73,7 @@ class GitlabRelease
 
       [package("sbom"), path, f]
     end
+    files += other_sboms(sbom)
     junit = Dir[File.join(@junit_dir, "*.xml")].select { |f| File.size?(f) }.sort
     security = Dir[File.join(@security_dir, "*")].select { |f| File.file?(f) && File.size?(f) }.sort
     files + junit.map { |path| [package("test-reports"), path, "#{name}-#{version}-#{File.basename(path)}"] } +
@@ -112,6 +115,18 @@ class GitlabRelease
   end
 
   private
+
+  # Every other CycloneDX file in the SBOM dir (a host app's image SBOM, from thecore_devcontainer's
+  # docker-build.sh) with its .sha256, both under their own names: the .sha256 names its file.
+  def other_sboms(gem_sbom)
+    Dir[File.join(@sbom_dir, "*.cdx.json")].reject { |p| File.basename(p) == gem_sbom }.sort.flat_map do |path|
+      [path, "#{path}.sha256"].map do |p|
+        raise Failure, "#{p} is missing" unless File.size?(p)
+
+        [package("sbom"), p, File.basename(p)]
+      end
+    end
+  end
 
   def package(base) = dry_run? ? "#{base}-dry-run" : base
 
