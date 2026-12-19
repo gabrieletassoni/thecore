@@ -24,3 +24,6 @@ variables:
   # both lines; thecore_devcontainer's drift check (bin/check-ci-versions) holds its Trivy to them.
   ATOM_CI_TRIVY_VERSION: "0.75.0"
   ATOM_CI_TRIVY_IMAGE: "aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa"
+  # CycloneDX schema validator of the installer CI (ci/bin/sbom-validate, ADR 0016): exact version,
+  # installed by the job; the schemas themselves are vendored in ci/schemas/cyclonedx-1.7.
+  ATOM_CI_JSON_SCHEMER_VERSION: "2.5.0"

@@ -7,7 +7,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | --- | --- |
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
-| `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), in GitLab `variables:` syntax |
+| `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
@@ -17,7 +17,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
 | `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
-| `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
+| `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
 No Redis on this line: PostgreSQL is the only service (ADR 0011 amendment, ADR 0017).
@@ -255,7 +255,11 @@ Jobs, at every branch and tag pipeline (never a deploy):
    (`hashes`, property `thecore:installation:digest`), two `bom` external references (the BOM-Link
    `urn:cdx:<serial>/<version>` and the stored file's URL with its sha256) and properties
    `thecore:installation:{sbom-source,service,site}`. The image SBOMs are linked, never merged.
-   Writes the `.sha256` of the Installation SBOM and of every generated image SBOM. Version: the tag,
+   Writes the `.sha256` of the Installation SBOM and of every generated image SBOM, then validates
+   every SBOM (installation, generated, published) against the CycloneDX 1.7 JSON schema with
+   `ci/bin/sbom-validate` (schemas vendored in `ci/schemas/cyclonedx-1.7`, json_schemer at
+   `ATOM_CI_JSON_SCHEMER_VERSION`); an invalid file fails the job. The gem SBOM gate
+   (`ci/bin/sbom-verify`) does not run the schema validation yet. Version: the tag,
    or `dry-run-<short sha>` on a branch, where the files stay a 30-day artifact.
 4. `installer-ci-release`, tag pipelines only: `ci/bin/gitlab-release store` + `release`: the
    Installation SBOM, the generated image SBOMs and their `.sha256` in the Generic package `sbom`

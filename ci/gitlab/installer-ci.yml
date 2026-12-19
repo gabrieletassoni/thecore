@@ -21,6 +21,8 @@
 #   installer-ci-installation-sbom sbom/<project>-<version>.cdx.json (+ .sha256): a `container`
 #                                  component per image with its digest and links to its SBOM.
 #                                  Version = the tag, or dry-run-<short sha> on a branch (artifact).
+#                                  Every SBOM is validated against the CycloneDX 1.7 schema
+#                                  (ci/bin/sbom-validate); an invalid one fails the job.
 # Tag pipeline only:
 #   installer-ci-release           the Installation SBOM, the generated image SBOMs and their
 #                                  .sha256 into the Generic package `sbom` <tag> (kept forever) and
@@ -120,6 +122,11 @@ installer-ci-installation-sbom:
   needs: [installer-ci-plan, installer-ci-image-sboms]
   script:
     - .atom-ci/ci/bin/installation-sbom write --name "$CI_PROJECT_NAME" --version "${CI_COMMIT_TAG:-dry-run-$CI_COMMIT_SHORT_SHA}" --out installation
+    # CycloneDX 1.7 schema validation of every file to release (and of the linked published ones):
+    # an invalid SBOM fails the job, so no Release.
+    - export GEM_HOME="$PWD/.installer-ci-gems" GEM_PATH="$PWD/.installer-ci-gems:$(ruby -e 'print Gem.default_path.join(":")')"
+    - gem install --no-document json_schemer -v "${ATOM_CI_JSON_SCHEMER_VERSION:?ci/versions.yml pins it}"
+    - .atom-ci/ci/bin/sbom-validate sbom/*.cdx.json $(find installation/published -name '*.cdx.json' 2>/dev/null)
   artifacts:
     expire_in: 30 days
     paths:
