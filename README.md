@@ -19,6 +19,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
 | `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
 | `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
+| `ci/bin/installation-rescan`, `ci/scripts/installation_rescan.rb` | Installer nightly: re-scan of the latest release's Installation SBOM and its verdict (ADR 0016, Odoo 7554), see "Installer CI" |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
 No Redis on this line: PostgreSQL is the only service (ADR 0011 amendment, ADR 0017).
@@ -243,7 +244,7 @@ stored) and `ci/bin/gitlab-release release`, so the GitLab Release links every f
 
 `ATOM_CI_TRIVY_VERSION` and `ATOM_CI_TRIVY_IMAGE` (`aquasec/trivy:<version>@sha256:<index digest>`)
 are the one Trivy for the image build of thecore_devcontainer and the installer CI (ADR 0016); only
-the installer CI (`installer-ci-image-sboms`) runs it on this line, so ATOM callers see two unused
+the installer CI (`installer-ci-image-sboms`, `installer-ci-nightly-rescan`) runs it on this line, so ATOM callers see two unused
 variables. The digest is
 mandatory (thecore#37, after GHSA-69fq-xp46-6x23) and `ci/test/versions_test.rb` fails without it.
 A bump changes both keys: take the digest of the multi-arch index (`docker buildx imagetools
@@ -266,9 +267,10 @@ include:
 variables:
   INSTALLER_COMPOSE_FILES: docker-compose.yml # comma-separated; default docker-compose.yml
   INSTALLER_ENV_FILES: sites/*.env            # comma-separated globs, one file per Site; default .env
+  # INSTALLER_TRIVYIGNORE: .trivyignore.yaml  # default; findings the nightly accepts, each with expired_at
 ```
 
-Jobs, at every branch and tag pipeline (never a deploy):
+Jobs, at every branch and tag pipeline, never at the nightly schedule (never a deploy):
 
 1. `installer-ci-plan` (`ci/bin/installation-sbom plan`): the image of every service, for every
    Site (compose variable interpolation with that Site's env file; no value is ever printed), into
@@ -301,6 +303,41 @@ Jobs, at every branch and tag pipeline (never a deploy):
    stay in their host project and are only linked.
 
 Tag a release on a commit whose branch pipeline is green; the tag is the installer's version.
+
+Nightly (the pipeline schedule on the default branch, created by the Nightly watcher once the
+installer is `adopted` in its inventory, ADR 0018): the installer's latest release is re-scanned
+for new vulnerabilities (ADR 0016 "Nightly re-scan of stored SBOMs", Odoo 7554). A schedule runs
+only these three jobs, and they run only on a schedule:
+
+1. `installer-ci-nightly-sboms` (`ci/bin/installation-rescan fetch`): the latest GitLab Release
+   (`releases?order_by=released_at`), its Installation SBOM from the package `sbom` `<tag>`
+   (checked against its `.sha256`) and every image SBOM it links (checked against the SHA-256 of the
+   link; a published host image SBOM is read from its host project with the job token, so the
+   allowlist of plan still applies), into `nightly/sbom/`, with `nightly/scan.txt` and
+   `nightly/release.txt`. An installer without a release fails: tag one first.
+2. `installer-ci-nightly-rescan`: the pinned Trivy runs `trivy sbom --scanners vuln` on each image
+   SBOM, every severity, with `INSTALLER_TRIVYIGNORE` (default `.trivyignore.yaml`) when the file
+   exists, accepted findings listed as suppressed (`--show-suppressed`). The Trivy JSON of each image
+   is `security-reports/trivy-<image SBOM name>.json`, next to `scanned-release.txt` (the tag): the
+   nightly's Security reports, this job's artifact (30 days, kept when the nightly is red), read
+   by the Nightly watcher's finding register (ADR 0019) as
+   `GET /projects/:id/jobs/artifacts/<branch>/raw/security-reports/<file>?job=installer-ci-nightly-rescan`.
+   It fails only when Trivy cannot scan.
+3. `installer-ci-nightly-verdict` (`ci/bin/installation-rescan verdict`): red on a HIGH or CRITICAL
+   finding that has a fixed version and no unexpired ignore entry (the gate of thecore_devcontainer's
+   nightly Trivy: severity HIGH,CRITICAL, unfixed ignored), on an image of `scan.txt` without its
+   report, and on an ignore entry without `expired_at`. Trivy drops an expired entry, so its finding
+   blocks again. The output lists each blocking finding; the Nightly watcher turns the red nightly
+   into a "Nightly red" item. The way out is a new installer release with fixed images, or an
+   ignore entry with a statement and an expiry:
+
+   ```yaml
+   # .trivyignore.yaml (Trivy's own format)
+   vulnerabilities:
+     - id: CVE-2025-61726
+       statement: "gosu of postgres:15-bookworm; no fixed image yet"
+       expired_at: 2027-03-31
+   ```
 
 ## Licence gate
 

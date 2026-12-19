@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Nightly re-scan of an installer's latest Installation SBOM (ADR 0016): `fetch` downloads it and
+# the image SBOMs it links, `verdict` judges Trivy's reports. Used by ci/gitlab/installer-ci.yml.
+# Options and environment: ci/scripts/installation_rescan.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/installation_rescan.rb" "$@"
