@@ -6,10 +6,12 @@
 #   - push / pull request: lint + test + sbom + security (brakeman blocks, bundler-audit reports)
 #     + licences;
 #   - release (push to release/3): lint + test + sbom + security + licences, then publish only if every job is green, with
-#     the SBOM attached to the GitHub release;
+#     the SBOM, the JUnit report and the Security reports (brakeman, bundler-audit, licences;
+#     thecore#53) attached to the GitHub release;
 #   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test + sbom +
 #     security (brakeman with EOL checks, bundler-audit, expired ignore entries all block) + licences
-#     (blocking only with `licence-gate: blocking`).
+#     (blocking only with `licence-gate: blocking`); the Security reports are kept as the
+#     `security-reports` artifact.
 #
 # Caller interface: only grows within the line (new inputs default to the old behaviour).
 name: ATOM CI line (atom-ci/v3)
@@ -195,6 +197,14 @@ jobs:
           ruby-version: ${{ needs.versions.outputs.ruby-version }}
       - name: brakeman and bundler-audit
         run: .atom-ci/ci/bin/security
+      # Release and nightly: each tool's native JSON (Security reports, thecore#53). Push writes none.
+      - name: Keep the Security reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: security-reports
+          path: security-reports/
+          if-no-files-found: ignore
 
   # Licence gate (ADR 0015) at every moment, on the SBOM above: runtime gems against ci/licences.yml
   # and the repo's .licence-exceptions.yml. Blocks (and so blocks publishing) only when the caller
@@ -288,6 +298,25 @@ jobs:
           name: test-reports
           path: test-reports
 
+      # Security reports (thecore#53): the security job's JSON plus the licence report.
+      - name: Get the security job's reports
+        if: env.version_exists == 'false'
+        uses: actions/download-artifact@v8
+        with:
+          name: security-reports
+          path: security-reports
+
+      - name: Get the licence report
+        if: env.version_exists == 'false'
+        uses: actions/download-artifact@v8
+        with:
+          name: licences
+          path: licences
+
+      - name: Collect the Security reports
+        if: env.version_exists == 'false'
+        run: .atom-ci/ci/bin/security-reports
+
       # The gem goes first, the tag after: a failed push leaves no tag behind, so re-running the
       # workflow retries it. A version the target already has is not pushed again.
       - name: Publish the gem
@@ -317,7 +346,8 @@ jobs:
           git tag -a "$version" -m "Version $version"
           git push origin "refs/tags/$version"
 
-      - name: Create the release with the SBOM and the JUnit report
+      # A failed upload fails this step, and so the release (thecore#53).
+      - name: Create the release with the SBOM, the JUnit report and the Security reports
         if: env.version_exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -328,6 +358,10 @@ jobs:
           for f in test-reports/tmp/junit/*.xml; do
             mv "$f" "test-reports/$gem_name-$version-$(basename "$f")"
             reports+=("test-reports/$gem_name-$version-$(basename "$f")")
+          done
+          for f in security-reports/*; do
+            mv "$f" "security-reports/$gem_name-$version-$(basename "$f")"
+            reports+=("security-reports/$gem_name-$version-$(basename "$f")")
           done
           gh release create "$version" --verify-tag --title "$version" \
             --notes "Lint, test suite and SBOM green on the ATOM CI line atom-ci/v3." "${reports[@]}"

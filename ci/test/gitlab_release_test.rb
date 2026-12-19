@@ -109,6 +109,50 @@ class GitlabReleaseTest < Minitest::Test
     refute_includes out, "job-secret"
   end
 
+  def add_security_reports
+    FileUtils.mkdir_p(File.join(@dir, "security-reports"))
+    File.write(File.join(@dir, "security-reports/brakeman.json"), '{"warnings":[]}')
+    File.write(File.join(@dir, "security-reports/bundler-audit.json"), '{"results":[]}')
+  end
+
+  def test_store_uploads_the_security_reports_to_their_own_package
+    add_security_reports
+    out, code = run_script("store")
+
+    assert_equal 0, code, out
+    assert_equal '{"results":[]}', @gitlab.packages["security-reports/1.2.3/demo_atom-1.2.3-bundler-audit.json"]
+    assert_equal 5, @gitlab.packages.size
+  end
+
+  def test_a_refused_security_report_upload_fails_the_store
+    add_security_reports
+    run_script("store")
+    @gitlab.refuse_duplicates = true
+    File.write(File.join(@dir, "security-reports/brakeman.json"), '{"warnings":["changed"]}')
+    out, code = run_script("store")
+
+    assert_equal 1, code, out
+    assert_match(/demo_atom-1\.2\.3-brakeman\.json refused/, out)
+  end
+
+  def test_release_links_the_security_reports
+    add_security_reports
+    out, code = run_script("release")
+
+    assert_equal 0, code, out
+    link = @gitlab.releases.fetch("1.2.3").dig("assets", "links").find { |l| l["name"] == "demo_atom-1.2.3-brakeman.json" }
+    assert_equal "#{@gitlab.url}/projects/42/packages/generic/security-reports/1.2.3/demo_atom-1.2.3-brakeman.json", link["url"]
+  end
+
+  def test_security_reports_from_another_dir
+    FileUtils.mkdir_p(File.join(@dir, "elsewhere"))
+    File.write(File.join(@dir, "elsewhere/licences.txt"), "Licence gate: blocking")
+    out, code = run_script("store", "--security-dir", "elsewhere")
+
+    assert_equal 0, code, out
+    assert @gitlab.packages.key?("security-reports/1.2.3/demo_atom-1.2.3-licences.txt")
+  end
+
   def test_store_without_a_junit_report_stores_the_sbom_only
     FileUtils.rm_rf(File.join(@dir, "tmp/junit"))
     out, code = run_script("store")
@@ -178,11 +222,12 @@ class GitlabReleaseTest < Minitest::Test
 
   def test_dry_run_stores_in_dry_run_packages_and_creates_no_release
     env = { "ATOM_CI_PUBLISH_DRY_RUN" => "1" }
+    add_security_reports
     run_script("store", env: env)
     out, code = run_script("release", env: env)
 
     assert_equal 0, code, out
-    assert(@gitlab.packages.keys.all? { |k| k.start_with?("sbom-dry-run/", "test-reports-dry-run/") })
+    assert(@gitlab.packages.keys.all? { |k| k.start_with?("sbom-dry-run/", "test-reports-dry-run/", "security-reports-dry-run/") })
     assert_empty @gitlab.releases
   end
 

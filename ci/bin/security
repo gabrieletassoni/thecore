@@ -11,6 +11,11 @@
 # audits it, brakeman takes the Rails version from it. Brakeman's ignores are config/brakeman.ignore,
 # each with a note (--ensure-ignore-notes); bundler-audit's are .bundler-audit.yml, each
 # `- <id> # expires YYYY-MM-DD: <note>` (ci/scripts/bundler_audit_ignores.rb).
+#
+# Security reports (thecore#53, ADR 0016): at release and nightly the job also writes each tool's
+# native JSON into security-reports/ (brakeman.json where app/ exists, bundler-audit.json), with
+# the same log and the same exit status. Release keeps them forever with the version, nightly as
+# job artifacts.
 set -uo pipefail
 line_dir="$(cd "$(dirname "$0")/../.." && pwd)"
 
@@ -19,6 +24,13 @@ eval "$("$line_dir/ci/bin/versions-to-output" | sed -nE 's/^(ATOM_CI_(BRAKEMAN|B
 
 moment="$(ruby "$line_dir/ci/scripts/moment.rb")" || { echo "$moment" >&2; exit 2; }
 echo "CI moment: $moment"
+
+reports_dir=security-reports
+rm -rf "$reports_dir"
+case "$moment" in
+  release|nightly) mkdir -p "$reports_dir"; reports=true ;;
+  *) reports=false ;;
+esac
 
 unset DATABASE_URL
 # Fresh resolution only: no gem is installed, nothing is compiled.
@@ -35,6 +47,8 @@ if [ -d app ]; then
   else
     args+=(--except EOLRails,EOLRuby) # date-driven: a calendar date never blocks a push or a release
   fi
+  # brakeman writes every -o: the text report to the log (no extension) and the JSON next to it.
+  [ "$reports" = true ] && args+=(-o /dev/stdout -o "$reports_dir/brakeman.json")
   echo "--- brakeman ${args[*]}"
   "$GEM_HOME/bin/brakeman" "${args[@]}"
   brakeman=$?
@@ -49,6 +63,11 @@ ignores=$?
 echo "--- bundle-audit check --update"
 "$GEM_HOME/bin/bundle-audit" check --update
 audit=$?
+if [ "$reports" = true ]; then
+  # Same database, no update: the JSON lists what the check above found. Its status is the one above.
+  "$GEM_HOME/bin/bundle-audit" check --format json --output "$reports_dir/bundler-audit.json" \
+    || [ -s "$reports_dir/bundler-audit.json" ] || { echo "bundler-audit wrote no JSON report" >&2; exit 1; }
+fi
 
 echo "--- verdict"
 report="$(ruby "$line_dir/ci/scripts/security_verdict.rb" "$moment" "brakeman=$brakeman" "ignores=$ignores" "audit=$audit")"
