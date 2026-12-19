@@ -5,17 +5,18 @@ the line's files; documentation, ADRs and samples live on `master`.
 
 | File | What it is |
 | --- | --- |
-| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish` |
-| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
+| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
+| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
+| `ci/bin/github-release` | GitHub release evidence (ADR 0016): `draft` before the gem push (SBOM, `.sha256`, JUnit report, Security reports), `publish` after it |
 | `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256`, JUnit report and Security reports into the Generic package registry, and the GitLab Release linking them |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
-| `ci/bin/security-reports` | Publish step: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
+| `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
 No Redis on this line: PostgreSQL is the only service (ADR 0011 amendment, ADR 0017).
@@ -64,7 +65,7 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 | --- | --- | --- | --- |
 | Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, licences |
 | Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, licences, then publish only if all are green |
-| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, licences, dependencies resolved fresh |
+| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
 SimpleCov on top of the ATOM's Gemfile and fails below the floor in `.coverage-floor.yml`
@@ -79,8 +80,11 @@ before pushing the gem: a missing SBOM, a wrong `.sha256` or an SBOM of another 
 Then the SBOM, its `.sha256`, the JUnit report and the Security reports (see Security) are kept
 forever with the version:
 
-- GitHub (thecore_* ATOMs): assets of the GitHub release `<version>`, the Security reports as
-  `<gem>-<version>-<report>`.
+- GitHub (thecore_* ATOMs): assets of the GitHub release `<version>`, the JUnit and Security reports
+  as `<gem>-<version>-<report>`. `ci/bin/github-release draft` creates the release as a draft with
+  every asset before the gem is pushed, so a missing SBOM or a refused upload fails publish and no
+  gem goes out; after the gem and the tag, `ci/bin/github-release publish` turns the draft into the
+  release. A re-run after a failure replaces the draft the failed run left.
 - GitLab (SPOT ATOMs): `ci/bin/gitlab-release store` in `atom-ci-publish` uploads them, before the
   gem is pushed, to the project's Generic package registry (never expires): package `sbom` (the
   SBOM and its `.sha256`), package `test-reports` (`<gem>-<version>-<report>.xml`) and package
@@ -168,10 +172,14 @@ ignore:
   - CVE-2026-1234 # expires 2027-03-31: fixed only in rack 4, our floor is rack 3
 ```
 
-Report-only, never in publish's `needs`: CodeQL on GitHub (the repository's code scanning default
-setup, a repo setting, not a job of this line) and, on GitLab, the SAST + Secret Detection
-templates (included by `ci/gitlab/atom-ci.yml`, push pipelines only) with
-`atom-ci-security-summary` turning orange on findings. An ATOM turns the line on only once green.
+Report-only, never blocking: on GitLab, the SAST + Secret Detection templates (included by
+`ci/gitlab/atom-ci.yml`, every branch pipeline, the nightly included) allow failure, with
+`atom-ci-security-summary` turning orange on findings; `atom-ci-publish` and the nightly collector
+list them in `needs` only as optional jobs, to get their reports, so they never hold anything back.
+GitHub ATOMs have no SAST or Secret Detection job and no such files: CodeQL is the repository's
+code scanning default setup (a repo setting, not a job of this line), and the Nightly watcher reads
+the repository's code scanning and secret scanning alerts instead. An ATOM turns the line on only
+once green.
 
 ### Security reports (thecore#53, ADR 0016)
 
@@ -180,16 +188,21 @@ At release and nightly, `ci/bin/security` also writes each tool's native JSON in
 exists; brakeman's `-o /dev/stdout -o security-reports/brakeman.json`) and `bundler-audit.json`
 (`bundle-audit check --format json --output …`, a second run on the database just updated). Push
 writes none. The job keeps the directory as an artifact (`security-reports` on GitHub, 30 days on
-GitLab): at nightly, the day's findings for the Nightly watcher.
+GitLab).
+
+At nightly, after the checks (even red ones), `ci/bin/security-reports` completes it with the
+licence report and, on GitLab, the SAST and Secret Detection reports of the same pipeline: the full
+set is the `security-reports` artifact of `nightly-security-reports` on GitHub (it replaces the
+security job's partial one) and the artifact of `atom-ci-nightly-security-reports` on GitLab (30
+days), the day's findings for the finding register.
 
 At release, publish runs `ci/bin/security-reports`, which adds the other check results of the same
 pipeline in their own format: `licences.txt` (the licence job's `licences/report.txt`) and, on
 GitLab, `gl-sast-report.json` and `gl-secret-detection-report.json` (`atom-ci-publish` needs
 `semgrep-sast` and `secret_detection` as optional jobs, for their reports only). A check that did
 not run is left out. Then they are kept forever with the version, next to the SBOM and JUnit report
-(see Gem SBOM): GitLab package `security-reports`, GitHub release assets. A failed upload fails
-the release. GitHub has no SAST or Secret Detection report in the pipeline: CodeQL and secret
-scanning results stay in the repository's code scanning and secret scanning alerts.
+(see Gem SBOM): GitLab package `security-reports`, GitHub release assets, both stored before the
+gem is pushed, so a failed upload stops the release.
 
 ## Trivy pin
 
@@ -199,7 +212,11 @@ job of this line runs Trivy, so callers that don't use it see two unused variabl
 mandatory (thecore#37, after GHSA-69fq-xp46-6x23) and `ci/test/versions_test.rb` fails without it.
 A bump changes both keys: take the digest of the multi-arch index (`docker buildx imagetools
 inspect aquasec/trivy:<version>`, the top `Digest:`). thecore_devcontainer's `bin/check-ci-versions`
-then fails until its own Trivy (`.github/workflows/trivy.yml`) follows.
+then fails until its own Trivy follows. Where Trivy runs as an image (the image SBOM and scan of
+`docker-build.sh`), it is `ATOM_CI_TRIVY_IMAGE`, digest included. The nightly Trivy gate of
+thecore_devcontainer (`.github/workflows/trivy.yml`) instead installs Trivy by version through
+`aquasecurity/trivy-action` (pinned by commit SHA), whose `version:` input takes a release, not a
+digest: there the drift check holds `version:` to `ATOM_CI_TRIVY_VERSION`, and that is the pin.
 
 ## Licence gate
 
