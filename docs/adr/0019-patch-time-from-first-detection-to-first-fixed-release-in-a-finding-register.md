@@ -1,0 +1,38 @@
+# Patch time: from our first detection to the first release without the finding, kept in a finding register
+
+The EU Cyber Resilience Act (Reg. 2024/2847) expects a manufacturer to handle vulnerabilities without delay and to show it. Nothing measured how long we take. GitLab CE Free has no vulnerability report, the GitHub alert timestamps were not collected, and until the Security report of ADR 0016 no released version recorded its findings. Decided in the spec [Missing CRA indicators](https://github.com/gabrieletassoni/thecore/issues/50) (stories 31-40), from the inventory of existing CRA indicators (Odoo 7288).
+
+**Decision**:
+
+- **Patch time.** For one vulnerability in one product, the calendar days from its first detection to the publication of the first release of that product whose Security report no longer contains it. It is measured per product and per severity.
+- **First detection** is the first day the finding appears in any of our own checks, whichever comes first:
+  - a nightly Security report;
+  - a GitHub Dependabot or code scanning alert;
+  - an image scan or an Installation SBOM re-scan.
+
+  The advisory's publication date is not the start: the clock starts when our checks could see it.
+- **The finding register.** One row per finding, identified by product + advisory id + package. Each row carries product, repo, advisory id, package, severity, source, first-detected date, fixed version and date, state, and ignore expiry.
+- **States.**
+  - **open**: detected, not fixed by a release. An open row shows its current age.
+  - **accepted**: hidden by an ignore entry with an expiry (bundler-audit, brakeman, Trivy). It stays open for the Patch time and carries the expiry date. An ignore never ends the Patch time; only a release does.
+  - **fixed**: a release of that product was published whose Security report no longer contains it. The Patch time is the fix date minus the first-detected date.
+  - **withdrawn**: gone without a release, for example a withdrawn advisory. It is kept but left out of the Patch time.
+- **Built by the Nightly watcher** (ADR 0018), in a register step after its schedule and tracker steps. It reads nightly and release Security reports, GitHub alerts and installation scans through its existing clients.
+- **Published daily** as one machine-readable file in the watcher's private project, so the CRA status report (Phase C) reads it with no new access rights. Rows are appended and updated, never deleted, closed ones included.
+- **A missing source is reported, not guessed.** When a source is unreachable on a day, the register says which one, and that day neither closes nor creates findings from it.
+- **No target times yet.** This ADR only measures. Bancolini and its CRA consultant set targets per severity once the first numbers appear in the CRA status report.
+
+## Considered options
+
+- **Start the clock at the advisory's publication**: it measures the time the world needed to notice too, which we can't act on, and old advisories found by a new check would look like years of delay.
+- **End the clock at the fixing commit or merge**: a customer can't install a commit. Only a published release removes the exposure.
+- **Count an ignore entry as a fix**: an expiring ignore is an accepted risk, not a remedy, and it would make the numbers look better than what we ship.
+- **GitLab's vulnerability report or a commercial platform**: not available on GitLab CE Free, and it would leave GitHub ATOMs outside or need a second system.
+- **Targets now**: without a first measurement any target is a guess.
+
+## Consequences
+
+- The Nightly watcher gets one more output, the register file. Its GitHub PAT also needs read access to Dependabot and code scanning alerts, beyond the Actions and Issues scope of ADR 0018.
+- Every release must carry its Security reports (ADR 0016 amendment 2026-12-19), or the register can't tell a fixed finding from a missing report.
+- Phase C (Odoo map 7284) reads the register for the CRA status report.
+- New term in `GLOSSARY.md`: **Patch time**.

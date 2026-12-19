@@ -30,3 +30,7 @@ ADR 0006 ported `createATOM.js` faithfully. As a result, every new ATOM defaulte
 ## Amendment (2026-12-05): no Redis on `atom-ci/v3` (thecore#43)
 
 The central jobs of `atom-ci/v3` start **PostgreSQL only** (ADR 0011 amendment, ADR 0017): they no longer "always start a Redis service", and the "Redis-backed tests fail, never skip" reason for it is gone with Sidekiq and Redis on release/3. The map's "Redis rule" is retired. Everything else above holds: nothing is derived into the caller, brakeman runs only where `app/` exists, and the only caller input is the publish target.
+
+## Amendment (2026-12-19): Security reports at release and nightly
+
+At the release and nightly moments the line's security job also writes each check's result as a Security report (ADR 0016 amendment 2026-12-19); the release keeps them forever and the nightly as job artifacts for the Nightly watcher's finding register (ADR 0019). This comes from the line, so the generated callers don't change.

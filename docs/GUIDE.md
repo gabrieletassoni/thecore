@@ -766,7 +766,7 @@ vendor/submodules/<name>`, committed with the change that needed it.
 ### 4.2.3 The ATOM test standard: joining the ATOM CI line
 
 Every ATOM on `release/3` follows the **ATOM test standard** (terms in `GLOSSARY.md`, decisions in
-ADRs 0011–0018 under `docs/adr/`):
+ADRs 0011–0019 under `docs/adr/`):
 
 - its tests run against its own **Dummy app** (`test/dummy`) on PostgreSQL;
 - its CI is the shared **ATOM CI line** `atom-ci/v3` (a branch of this repository), consumed by
