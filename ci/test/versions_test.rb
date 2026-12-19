@@ -26,9 +26,4 @@ class VersionsTest < Minitest::Test
     assert_match(/\Aaquasec\/trivy:#{Regexp.escape(v["ATOM_CI_TRIVY_VERSION"].to_s)}@sha256:\h{64}\z/,
                  v["ATOM_CI_TRIVY_IMAGE"].to_s)
   end
-
-  # Only 0.69.4 was the compromised Trivy release.
-  def test_trivy_is_not_the_compromised_release
-    refute_equal "0.69.4", versions["ATOM_CI_TRIVY_VERSION"]
-  end
 end

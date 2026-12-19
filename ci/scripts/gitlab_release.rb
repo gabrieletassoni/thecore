@@ -76,9 +76,12 @@ class GitlabRelease
     files += other_sboms(sbom)
     junit = Dir[File.join(@junit_dir, "*.xml")].select { |f| File.size?(f) }.sort
     security = Dir[File.join(@security_dir, "*")].select { |f| File.file?(f) && File.size?(f) }.sort
-    files + junit.map { |path| [package("test-reports"), path, "#{name}-#{version}-#{File.basename(path)}"] } +
-      security.map { |path| [package("security-reports"), path, "#{name}-#{version}-#{File.basename(path)}"] }
+    files + junit.map { |path| [package("test-reports"), path, asset_name(path)] } +
+      security.map { |path| [package("security-reports"), path, asset_name(path)] }
   end
+
+  # A report's name in its package and on the Release: <name>-<version>-<file>.
+  def asset_name(path) = "#{name}-#{version}-#{File.basename(path)}"
 
   def store
     assets.each do |pkg, path, file|
