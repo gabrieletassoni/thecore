@@ -28,6 +28,10 @@ _Avoid_: base concern, shared concern, ApplicationRecord mixin
 The minimal host app inside an ATOM's repository (`test/dummy`) against which that ATOM's test suite runs; it declares only that ATOM as an explicit dependency, so every other gem reaches it through the ATOM's own gemspec.
 _Avoid_: test app, test host, sandbox app
 
+**Finding register**:
+The record of every vulnerability our checks have found, one entry per product, advisory and package: when it was first detected, how severe it is, whether it is open, accepted until a date, or fixed, and in which release it was fixed. It is built from the Security reports and the platform alerts, and it is where the Patch time is read.
+_Avoid_: vulnerability list, CVE tracker, findings spreadsheet
+
 **Generator hook**:
 The `config.app_generators.orm :thecore` mechanism a gem's Railtie registers so that Rails' own `rails generate model`/`rails generate migration` commands transparently run thecore's scaffolding — no new command name for developers to learn. Distinct from a *new* `thecore:*`-namespaced generator (used only where Rails has no native command to override, e.g. ATOM or Action scaffolding). See ADR 0002.
 _Avoid_: generator override, ORM hook (ambiguous with Rails' own `--orm` flag)
@@ -69,7 +73,7 @@ For one vulnerability in one product, the time from the day our own checks first
 _Avoid_: fix time, MTTR, time to remediate
 
 **Security report**:
-The result of one security check (dependency audit, static analysis, secret detection, licence check, image scan) for one released version, in the tool's own format, kept forever with that version's SBOM and linked from its release.
+The result of one security check (dependency audit, static analysis, secret detection, licence check, image scan), in the tool's own format. A released version's Security reports are kept forever with its SBOM and linked from its release; a nightly's are kept as job artifacts, the day's findings that feed the Finding register.
 _Avoid_: scan log, audit output, scan artifact
 
 **thecore_generators**:

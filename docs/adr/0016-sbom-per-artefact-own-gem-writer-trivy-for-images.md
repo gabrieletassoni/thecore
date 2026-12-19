@@ -80,7 +80,8 @@ The SBOM and the JUnit report were the only files kept per version. bundler-audi
 - **When.** The line's security command writes the files at the release and nightly moments, besides its log. Its blocking rules don't change. At push/PR it still only logs.
 - **Where.**
   - On GitLab, the publish step uploads them to a Generic package `security-reports`, with the same version as `sbom` and `test-reports`, and `gitlab-release` links them from the GitLab Release.
-  - On GitHub, the same files are release assets (ADR 0006).
+  - On GitHub, the same files are release assets (ADR 0006). The release is created as a draft with every asset before the gem is pushed and published after it, so a failed upload stops the gem as it does on GitLab.
+  - GitHub ATOMs have no SAST or secret detection files: CodeQL is a repository setting, not a job of the line, and the Nightly watcher reads the repository's code scanning and secret scanning alerts instead.
   - A nightly keeps its Security reports as job artifacts, so the Nightly watcher can read each day's findings (ADR 0019). Only released versions keep them forever.
 - **Forever.** Like the SBOM, a released version's Security reports never expire.
 - **A failed upload blocks the release**, like a missing SBOM: a release never lacks its record.
@@ -89,4 +90,4 @@ The SBOM and the JUnit report were the only files kept per version. bundler-audi
 
 The findings in these reports, together with platform alerts and image and installation scans, feed the finding register and the **Patch time** of ADR 0019. New term in `GLOSSARY.md`: **Security report**.
 
-Known gap: Trivy is not yet pinned in `ci/versions.yml` as the decision above says. The same spec pins it there by digest (thecore#52, following thecore#37 after GHSA-69fq-xp46-6x23), as the only Trivy version for the line and the image build.
+Trivy is pinned in the line's `ci/versions.yml`, by version and by image digest (thecore#52, following thecore#37 after GHSA-69fq-xp46-6x23), as the only Trivy for the line and the image build.
