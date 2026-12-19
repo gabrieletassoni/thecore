@@ -167,8 +167,9 @@ module InstallationSbom
     # with a digest.
     def write
       images = JSON.parse(File.read(File.join(@plan_dir, "plan.json")))
-      components = images.map { |image| container(image) }
       generated = images.select { |i| i.dig("sbom", "source") == "generated" }.map { |i| generated_path(i) }
+      generated.each { |file| drop_exact_duplicates(file) }
+      components = images.map { |image| container(image) }
       own_ref = "#{@name}@#{@version}"
       bom = {
         "$schema" => "http://cyclonedx.org/schema/bom-1.7.schema.json",
@@ -226,6 +227,24 @@ module InstallationSbom
         *image["sites"].map { |s| { "name" => "thecore:installation:site", "value" => s } }
       ]
       entry
+    end
+
+    # Trivy 0.75.0 can list a package twice, item for item (the Rust crates of a gem): the CycloneDX
+    # schema wants unique `components` and `dependencies`. Only identical items go; the file is
+    # rewritten only when there was one, before its hash is taken.
+    def drop_exact_duplicates(file)
+      return unless File.size?(file)
+
+      bom = JSON.parse(File.read(file))
+      changed = false
+      %w[components dependencies].each do |key|
+        next unless bom[key].is_a?(Array)
+
+        unique = bom[key].uniq
+        changed ||= unique.size != bom[key].size
+        bom[key] = unique
+      end
+      File.write(file, "#{JSON.pretty_generate(bom)}\n") if changed
     end
 
     def write_sha256(file)
