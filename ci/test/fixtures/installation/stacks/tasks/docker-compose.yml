@@ -1,0 +1,9 @@
+# Fixture installer with one compose per stack, each with its own .env (installation_sbom_test.rb,
+# like spot-imas): a compose read with another stack's .env would miss its variables.
+services:
+  backend:
+    image: ${IMAGE_TAG_BACKEND:?missing IMAGE_TAG_BACKEND}
+  planner:
+    image: ${IMAGE_TAG_PLANNER:?missing IMAGE_TAG_PLANNER}
+  cache:
+    image: redis:8.10.2-alpine

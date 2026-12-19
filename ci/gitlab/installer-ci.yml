@@ -10,8 +10,14 @@
 #     INSTALLER_ENV_FILES: sites/*.env              # comma-separated globs, one file per Site, default .env
 #     INSTALLER_TRIVYIGNORE: .trivyignore.yaml      # optional, the default: findings the nightly accepts
 #
+# An installer made of several stacks, each compose with its own env file (spot-imas), names them
+# instead of the two lists above: `;`-separated `compose[,compose]=glob[,glob]`, an empty glob for a
+# compose whose images are hard-coded. A Site is then named after the stack's directory:
+#
+#     INSTALLER_STACKS: "mytask/docker-compose.yml=mytask/.env;nginx/docker-compose.yml="
+#
 # Every branch pipeline and every tag pipeline (not the nightly schedule):
-#   installer-ci-plan              the images of every service for every Site; fails on an image
+#   installer-ci-plan              the images of every service for every Site (or stack); fails on an image
 #                                  without an exact tag (`latest`, no tag, a variable left unset).
 #                                  A host image whose project published its image SBOM is linked
 #                                  from there (the installer's CI_JOB_TOKEN must be on that
@@ -94,7 +100,12 @@ installer-ci-plan:
   stage: test
   needs: []
   script:
-    - .atom-ci/ci/bin/installation-sbom plan --compose "$INSTALLER_COMPOSE_FILES" --env-files "$INSTALLER_ENV_FILES" --out installation
+    - |
+      if [ -n "${INSTALLER_STACKS:-}" ]; then
+        .atom-ci/ci/bin/installation-sbom plan --stacks "$INSTALLER_STACKS" --out installation
+      else
+        .atom-ci/ci/bin/installation-sbom plan --compose "$INSTALLER_COMPOSE_FILES" --env-files "$INSTALLER_ENV_FILES" --out installation
+      fi
   artifacts:
     expire_in: 30 days
     paths:

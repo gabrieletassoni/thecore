@@ -4,6 +4,9 @@
 # schedule get (Odoo 7554: the nightly only re-scans the latest release, it never re-plans or
 # releases), and where the nightly keeps its Security reports for the Nightly watcher.
 require "minitest/autorun"
+require "fileutils"
+require "open3"
+require "tmpdir"
 require "yaml"
 
 class InstallerCiTemplateTest < Minitest::Test
@@ -87,4 +90,27 @@ class InstallerCiTemplateTest < Minitest::Test
     assert_includes script, "installation-rescan verdict"
     assert_includes script, "--reports security-reports"
   end
+
+  # Runs installer-ci-plan's script with a fake ci/bin/installation-sbom that prints its arguments.
+  def plan_arguments(variables)
+    Dir.mktmpdir do |dir|
+      bin = File.join(dir, ".atom-ci/ci/bin")
+      FileUtils.mkdir_p(bin)
+      File.write(File.join(bin, "installation-sbom"), "#!/usr/bin/env bash\nprintf '<%s>' \"$@\"\n")
+      File.chmod(0o755, File.join(bin, "installation-sbom"))
+      env = template.fetch("variables").merge(variables)
+      out, status = Open3.capture2e(env, "sh", "-e", "-c", job("installer-ci-plan").fetch("script").join("\n"), chdir: dir)
+      assert status.success?, out
+      out
+    end
+  end
+
+  def test_the_plan_reads_compose_and_env_files_or_the_stacks_when_an_installer_names_them
+    assert_equal "<plan><--compose><docker-compose.yml><--env-files><sites/*.env><--out><installation>",
+                 plan_arguments("INSTALLER_ENV_FILES" => "sites/*.env")
+
+    stacks = "a/docker-compose.yml=a/.env;proxy/docker-compose.yml="
+    assert_equal "<plan><--stacks><#{stacks}><--out><installation>", plan_arguments("INSTALLER_STACKS" => stacks)
+  end
+
 end

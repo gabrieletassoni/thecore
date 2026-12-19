@@ -6,7 +6,10 @@
 # (ci/gitlab/installer-ci.yml) in two steps around the pinned Trivy:
 #
 #   ruby installation_sbom.rb plan  --compose FILE[,FILE] --env-files GLOB[,GLOB] [--out DIR]
-#       Reads the images of every service from the compose files, once per env file (a Site), and
+#   ruby installation_sbom.rb plan  --stacks "FILE[,FILE]=[GLOB[,GLOB]];..." [--out DIR]
+#       Reads the images of every service from the compose files, once per env file (a Site), or,
+#       with --stacks, each stack's compose files only with that stack's env files (none: images
+#       hard-coded; the Site is then the stack's directory, as for an env file named `.env`), and
 #       writes DIR/plan.json. An image whose registry is the GitLab registry ($CI_REGISTRY, or
 #       --registry) and whose host project published its image SBOM (package `sbom`, version <tag>,
 #       file image-<repo>-<tag>.cdx.json, thecore_devcontainer scripts/image-sbom.sh) is downloaded
@@ -42,8 +45,13 @@ module InstallationSbom
   class Plan
     attr_reader :images
 
-    def self.build(compose_files:, env_files:, registry:, packages:, out_dir:)
-      new(registry: registry, packages: packages, out_dir: out_dir).tap { |p| p.collect(compose_files, env_files) }
+    # Either compose_files + env_files (every compose with every env file, one Site per env file)
+    # or stacks: [[compose_files, env_files], ...], each compose read only with its own stack's env
+    # files (no env file: the images are hard-coded). A Site is named after its env file, or after
+    # its directory when the file is `.env` or missing.
+    def self.build(registry:, packages:, out_dir:, compose_files: nil, env_files: nil, stacks: nil)
+      stacks ||= [[compose_files, env_files]]
+      new(registry: registry, packages: packages, out_dir: out_dir).tap { |p| p.collect_stacks(stacks) }
     end
 
     def initialize(registry:, packages:, out_dir:)
@@ -53,19 +61,21 @@ module InstallationSbom
       @images = []
     end
 
-    def collect(compose_files, env_files)
+    def collect_stacks(stacks)
       by_ref = {}
-      env_files.sort.each do |env_file|
-        site = File.basename(env_file).delete_suffix(".env")
-        site = "default" if site.empty?
-        vars = EnvFile.read(env_file)
-        compose_files.each do |compose|
-          services(compose).each do |service, image|
-            ref = Interpolation.expand(image, vars, "#{compose} service #{service} with #{File.basename(env_file)}")
-            parsed = ImageRef.parse(ref)
-            entry = (by_ref[ref] ||= Image.new(ref: ref, services: [], sites: [], parsed: parsed))
-            entry.services |= [service]
-            entry.sites |= [site]
+      stacks.each do |compose_files, env_files|
+        sources = env_files.empty? ? [[nil, compose_files.first]] : env_files.sort.map { |e| [e, e] }
+        sources.each do |env_file, named_after|
+          site = site_name(named_after, from_env: !env_file.nil?)
+          vars = env_file ? EnvFile.read(env_file) : {}
+          compose_files.each do |compose|
+            services(compose).each do |service, image|
+              where = "#{compose} service #{service}#{" with #{File.basename(env_file)}" if env_file}"
+              ref = Interpolation.expand(image, vars, where)
+              entry = (by_ref[ref] ||= Image.new(ref: ref, services: [], sites: [], parsed: ImageRef.parse(ref)))
+              entry.services |= [service]
+              entry.sites |= [site]
+            end
           end
         end
       end
@@ -75,6 +85,12 @@ module InstallationSbom
     end
 
     private
+
+    def site_name(path, from_env:)
+      name = from_env ? File.basename(path).delete_suffix(".env") : ""
+      name = File.basename(File.dirname(File.expand_path(path))) if name.empty? && File.dirname(path) != "."
+      name.empty? ? "default" : name
+    end
 
     def save
       FileUtils.mkdir_p(@out_dir)
@@ -315,6 +331,7 @@ module InstallationSbom
   module Cli
     USAGE = <<~TEXT
       Usage: ruby installation_sbom.rb plan  --compose FILE[,FILE] --env-files GLOB[,GLOB] [--out DIR] [--registry HOST]
+             ruby installation_sbom.rb plan  --stacks "FILE[,FILE]=[GLOB[,GLOB]];..." [--out DIR] [--registry HOST]
              ruby installation_sbom.rb write --name NAME --version VERSION [--out DIR] [--sbom-dir DIR]
     TEXT
 
@@ -324,6 +341,7 @@ module InstallationSbom
       OptionParser.new do |o|
         o.on("--compose FILES") { |v| options[:compose] = v.split(",") }
         o.on("--env-files GLOBS") { |v| options[:env_files] = v.split(",") }
+        o.on("--stacks STACKS") { |v| options[:stacks] = v }
         o.on("--out DIR") { |v| options[:out] = v }
         o.on("--registry HOST") { |v| options[:registry] = v }
         o.on("--name NAME") { |v| options[:name] = v }
@@ -345,16 +363,33 @@ module InstallationSbom
     end
 
     def self.plan(options, env, out)
-      raise OptionParser::MissingArgument, "--compose and --env-files" unless options[:compose] && options[:env_files]
-
-      env_files = options[:env_files].flat_map { |g| Dir[g] }
-      raise Failure, "no env file matches #{options[:env_files].join(',')}" if env_files.empty?
-
-      plan = Plan.build(compose_files: options[:compose], env_files: env_files, registry: options[:registry],
-                        packages: GitlabPackages.new(env), out_dir: options[:out])
+      plan = Plan.build(stacks: stacks(options), registry: options[:registry], packages: GitlabPackages.new(env),
+                        out_dir: options[:out])
       plan.images.each do |image|
         out.puts "#{image.sbom['source'].ljust(9)} #{image.ref} (#{image.services.join(', ')}; Sites #{image.sites.join(', ')})"
       end
+    end
+
+    # [[compose_files, env_files], ...] from --stacks, or the one stack of --compose and --env-files.
+    def self.stacks(options)
+      if options[:stacks]
+        return options[:stacks].split(";").map(&:strip).reject(&:empty?).map do |stack|
+          compose, globs = stack.split("=", 2)
+          raise OptionParser::InvalidArgument, "--stacks entry #{stack} has no `=`" if globs.nil?
+
+          [compose.split(","), env_files(globs.split(","), required: !globs.strip.empty?)]
+        end
+      end
+      raise OptionParser::MissingArgument, "--compose and --env-files, or --stacks" unless options[:compose] && options[:env_files]
+
+      [[options[:compose], env_files(options[:env_files], required: true)]]
+    end
+
+    def self.env_files(globs, required:)
+      files = globs.flat_map { |g| Dir.glob(g, File::FNM_DOTMATCH) }
+      raise Failure, "no env file matches #{globs.join(',')}" if required && files.empty?
+
+      files
     end
 
     def self.write(options, env, out)
