@@ -7,11 +7,12 @@
 #     + licences;
 #   - release (push to release/3): lint + test + sbom + security + licences, then publish only if every job is green, with
 #     the SBOM, the JUnit report and the Security reports (brakeman, bundler-audit, licences;
-#     thecore#53) attached to the GitHub release;
+#     thecore#53) attached to the GitHub release, created as a draft before the gem is pushed and
+#     published after it;
 #   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test + sbom +
 #     security (brakeman with EOL checks, bundler-audit, expired ignore entries all block) + licences
-#     (blocking only with `licence-gate: blocking`); the Security reports are kept as the
-#     `security-reports` artifact.
+#     (blocking only with `licence-gate: blocking`); the full set of Security reports (brakeman,
+#     bundler-audit, licences) is kept as the `security-reports` artifact.
 #
 # Caller interface: only grows within the line (new inputs default to the old behaviour).
 name: ATOM CI line (atom-ci/v3)
@@ -239,6 +240,44 @@ jobs:
           path: licences/
           if-no-files-found: ignore
 
+  # Nightly (thecore#53): the full set of Security reports of the day (brakeman, bundler-audit,
+  # licences; ci/bin/security-reports) as the `security-reports` artifact, replacing the security
+  # job's partial one, for the finding register. Runs even when a check is red: that is when the
+  # reports matter. GitHub has no SAST or Secret Detection report: the Nightly watcher reads the
+  # repository's code scanning and secret scanning alerts instead.
+  nightly-security-reports:
+    name: Nightly Security reports
+    needs: [versions, security, licences]
+    if: always() && github.event_name == 'schedule' && needs.versions.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - name: Get the security job's reports
+        continue-on-error: true # none when the security job failed before writing them
+        uses: actions/download-artifact@v8
+        with:
+          name: security-reports
+          path: security-reports
+      - name: Get the licence report
+        continue-on-error: true # none when the licence job did not run
+        uses: actions/download-artifact@v8
+        with:
+          name: licences
+          path: licences
+      - name: Collect the Security reports
+        run: .atom-ci/ci/bin/security-reports
+      - name: Keep the Security reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: security-reports
+          path: security-reports/
+          overwrite: true
+          if-no-files-found: warn
+
   # Release moment: a push to release/3. Runs only when every job above is green (needs), so a red
   # job never publishes. A version whose tag exists was published before: skipped, not failed.
   publish:
@@ -317,8 +356,17 @@ jobs:
         if: env.version_exists == 'false'
         run: .atom-ci/ci/bin/security-reports
 
-      # The gem goes first, the tag after: a failed push leaves no tag behind, so re-running the
-      # workflow retries it. A version the target already has is not pushed again.
+      # The release goes first, as a draft with every asset (thecore#53): a refused upload fails
+      # here, before the gem is pushed. It is published only after the gem and the tag.
+      - name: Draft the release with the SBOM, the JUnit report and the Security reports
+        if: env.version_exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .atom-ci/ci/bin/github-release draft "$version"
+
+      # The gem goes after the draft, the tag after the gem: a failed push leaves no tag behind, so
+      # re-running the workflow retries it (the leftover draft is replaced). A version the target
+      # already has is not pushed again.
       - name: Publish the gem
         if: env.version_exists == 'false'
         env:
@@ -346,22 +394,8 @@ jobs:
           git tag -a "$version" -m "Version $version"
           git push origin "refs/tags/$version"
 
-      # A failed upload fails this step, and so the release (thecore#53).
-      - name: Create the release with the SBOM, the JUnit report and the Security reports
+      - name: Publish the release
         if: env.version_exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gem_name=$(basename ./*.gemspec .gemspec)
-          shopt -s nullglob
-          reports=("sbom/$gem_name-$version.cdx.json" "sbom/$gem_name-$version.cdx.json.sha256")
-          for f in test-reports/tmp/junit/*.xml; do
-            mv "$f" "test-reports/$gem_name-$version-$(basename "$f")"
-            reports+=("test-reports/$gem_name-$version-$(basename "$f")")
-          done
-          for f in security-reports/*; do
-            mv "$f" "security-reports/$gem_name-$version-$(basename "$f")"
-            reports+=("security-reports/$gem_name-$version-$(basename "$f")")
-          done
-          gh release create "$version" --verify-tag --title "$version" \
-            --notes "Lint, test suite and SBOM green on the ATOM CI line atom-ci/v3." "${reports[@]}"
+        run: .atom-ci/ci/bin/github-release publish "$version"
