@@ -7,7 +7,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | --- | --- |
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish` |
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
-| `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, in GitLab `variables:` syntax |
+| `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
@@ -160,6 +160,16 @@ Report-only, never in publish's `needs`: CodeQL on GitHub (the repository's code
 setup, a repo setting, not a job of this line) and, on GitLab, the SAST + Secret Detection
 templates (included by `ci/gitlab/atom-ci.yml`, push pipelines only) with
 `atom-ci-security-summary` turning orange on findings. An ATOM turns the line on only once green.
+
+## Trivy pin
+
+`ATOM_CI_TRIVY_VERSION` and `ATOM_CI_TRIVY_IMAGE` (`aquasec/trivy:<version>@sha256:<index digest>`)
+are the one Trivy for the image build of thecore_devcontainer and the installer CI (ADR 0016); no
+job of this line runs Trivy, so callers that don't use it see two unused variables. The digest is
+mandatory (thecore#37, after GHSA-69fq-xp46-6x23) and `ci/test/versions_test.rb` fails without it.
+A bump changes both keys: take the digest of the multi-arch index (`docker buildx imagetools
+inspect aquasec/trivy:<version>`, the top `Digest:`). thecore_devcontainer's `bin/check-ci-versions`
+then fails until its own Trivy (`.github/workflows/trivy.yml`) follows.
 
 ## Licence gate
 
