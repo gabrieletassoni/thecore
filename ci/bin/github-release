@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# GitHub release evidence of the ATOM CI line (ADR 0016, thecore#53), the equivalent of
+# ci/bin/gitlab-release: run by the publish job in the ATOM's directory.
+#
+#   github-release draft <version>     before the gem is pushed: the GitHub release <version> as a
+#                                      draft (target $GITHUB_SHA) with every asset: the SBOM and its
+#                                      .sha256 (sbom/), the JUnit report (test-reports/tmp/junit/*.xml)
+#                                      and the Security reports (security-reports/*), the last two as
+#                                      <gem>-<version>-<file>. A missing SBOM or a refused upload
+#                                      fails it, so the gem is not pushed. A draft left by a failed
+#                                      run is deleted first.
+#   github-release publish <version>   after the gem and the tag are pushed: the draft becomes the
+#                                      release of the tag. No draft: exit 1.
+#
+# Needs GH_TOKEN (contents: write), GITHUB_REPOSITORY, GITHUB_SHA. Exit 0 done, 1 failed, 2 usage.
+set -euo pipefail
+
+command="${1:-}"
+version="${2:-}"
+if [[ ! "$command" =~ ^(draft|publish)$ ]] || [ -z "$version" ]; then
+  echo "Usage: github-release draft|publish <version>" >&2
+  exit 2
+fi
+releases="repos/${GITHUB_REPOSITORY:?}/releases"
+
+# Ids of the drafts of this version (a draft has no tag yet: only its tag_name names the version).
+draft_ids() {
+  gh api "$releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$version\") | .id"
+}
+
+case "$command" in
+  draft)
+    gem_name="$(basename ./*.gemspec .gemspec)"
+    sbom="sbom/$gem_name-$version.cdx.json"
+    for f in "$sbom" "$sbom.sha256"; do
+      [ -s "$f" ] || { echo "$f is missing: no SBOM, no release" >&2; exit 1; }
+    done
+    assets=("$sbom" "$sbom.sha256")
+    staging="$(mktemp -d)"
+    shopt -s nullglob
+    for f in test-reports/tmp/junit/*.xml security-reports/*; do
+      [ -f "$f" ] || continue
+      cp "$f" "$staging/$gem_name-$version-$(basename "$f")"
+      assets+=("$staging/$gem_name-$version-$(basename "$f")")
+    done
+    for id in $(draft_ids); do
+      echo "Deleting draft release $id left by an earlier run"
+      gh api -X DELETE "$releases/$id"
+    done
+    gh release create "$version" --draft --target "${GITHUB_SHA:?}" --title "$version" \
+      --notes "Lint, test suite and SBOM green on the ATOM CI line atom-ci/v3." "${assets[@]}"
+    echo "Draft release $version with:"
+    printf '  %s\n' "${assets[@]##*/}"
+    ;;
+  publish)
+    ids="$(draft_ids)"
+    [ -n "$ids" ] || { echo "No draft release $version to publish" >&2; exit 1; }
+    for id in $ids; do
+      gh api -X PATCH "$releases/$id" -F draft=false >/dev/null
+      echo "Release $version published"
+    done
+    ;;
+esac
