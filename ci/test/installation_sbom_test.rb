@@ -351,4 +351,28 @@ class InstallationSbomTest < Minitest::Test
     assert_match(/IMAGE_TAG_PLANNER is not set/, error.message)
   end
 
+
+  # Trivy 0.75.0 lists some packages twice, identical (the Rust crates of a gem, myapp-acme
+  # backend 3.23.76): the CycloneDX schema wants unique array items, so the release would fail.
+  def test_exact_duplicate_components_and_dependencies_of_a_generated_sbom_are_dropped
+    sbom_dir = planned_and_scanned
+    redis = File.join(sbom_dir, "image-redis-7.4-bookworm.cdx.json")
+    bom = JSON.parse(File.read(redis))
+    crate = { "bom-ref" => "registry+https://github.com/rust-lang/crates.io-index#adler2@2.0.1", "type" => "library",
+              "name" => "adler2", "version" => "2.0.1" }
+    edge = { "ref" => crate["bom-ref"], "dependsOn" => [] }
+    bom["components"] = Array(bom["components"]) + [crate, crate.dup]
+    bom["dependencies"] = Array(bom["dependencies"]) + [edge, edge.dup]
+    File.write(redis, JSON.generate(bom))
+    before = Array(bom["components"]).size
+
+    write(sbom_dir)
+
+    cleaned = JSON.parse(File.read(redis))
+    assert_equal before - 1, cleaned["components"].size
+    assert_equal 1, cleaned["components"].count { |c| c == crate }
+    assert_equal 1, cleaned["dependencies"].count { |d| d == edge }
+    assert_equal "#{Digest::SHA256.file(redis).hexdigest}  image-redis-7.4-bookworm.cdx.json\n", File.read("#{redis}.sha256")
+  end
+
 end

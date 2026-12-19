@@ -301,6 +301,8 @@ Jobs, at every branch and tag pipeline, never at the nightly schedule (never a d
    (`hashes`, property `thecore:installation:digest`), two `bom` external references (the BOM-Link
    `urn:cdx:<serial>/<version>` and the stored file's URL with its sha256) and properties
    `thecore:installation:{sbom-source,service,site}`. The image SBOMs are linked, never merged.
+   Trivy 0.75.0 can list a package twice, item for item (the Rust crates of a gem): exact duplicate
+   `components` and `dependencies` of a generated image SBOM are dropped first, so it stays valid.
    Writes the `.sha256` of the Installation SBOM and of every generated image SBOM, then validates
    every SBOM (installation, generated, published) against the CycloneDX 1.7 JSON schema with
    `ci/bin/sbom-validate` (schemas vendored in `ci/schemas/cyclonedx-1.7`, json_schemer at
