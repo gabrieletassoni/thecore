@@ -20,6 +20,10 @@ _Avoid_: risk audit, test plan, functional spec
 The only way a customer installation is updated: every service is stopped, the new version is deployed and everything starts again, so nothing of the old version runs alongside the new one. Whatever was pending or scheduled before the stop must still be there, and behave the same, after the start. See ADR 0017.
 _Avoid_: hot update, rolling update, live migration
 
+**CRA team**:
+The ordered group of people accountable for Cyber Resilience Act compliance, a head followed by deputies, reachable at one mailing list that its administrator keeps current; the maintainer who owns red nightlies is always one of its members. See ADR 0018.
+_Avoid_: owners, watchers, maintainers, security team
+
 **Default module**:
 A gem-owned module carrying an `ApplicationRecord.subclass`'s default behavior (e.g. default `Api::` serialization shape, default `RailsAdmin::` navigation config), generically `include`d into every subclass at boot rather than requiring a per-model generated concern file. Only models needing genuine customization get a hand-maintained concern on top. See ADR 0001.
 _Avoid_: base concern, shared concern, ApplicationRecord mixin
@@ -61,7 +65,7 @@ The rule that every runtime dependency of an ATOM, host app or frontend carries 
 _Avoid_: licence compliance, licence scan, OSS policy
 
 **Nightly watcher**:
-The single daily check that makes sure every ATOM, host app and installer actually runs its nightly, revives any nightly that has stopped, and turns each red nightly into one tracked item for its maintainer, open until the nightly is green again. See ADR 0018.
+The single daily check that makes sure every ATOM, host app and installer actually runs its nightly, revives any nightly that has stopped, and turns each red nightly into one tracked item for its maintainer, followed by the **CRA team**, open until the nightly is green again. See ADR 0018.
 _Avoid_: nightly monitor, CI bot, schedule checker
 
 **Optional integration**:
