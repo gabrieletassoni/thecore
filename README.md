@@ -7,6 +7,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | --- | --- |
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
+| `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, report-only SAST / Secret Detection, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -203,6 +204,39 @@ GitLab, `gl-sast-report.json` and `gl-secret-detection-report.json` (`atom-ci-pu
 not run is left out. Then they are kept forever with the version, next to the SBOM and JUnit report
 (see Gem SBOM): GitLab package `security-reports`, GitHub release assets, both stored before the
 gem is pushed, so a failed upload stops the release.
+
+### Host apps: security jobs (private ticket 7553)
+
+A host app runs the ATOMs' security checks, at the same moments and with the same blocking rules
+(see Security), by including `ci/gitlab/host-security.yml` from the same ref as `ci/versions.yml`
+(the ref its jobs fetch the line at is read from that include line):
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
+```
+
+It brings `atom-ci-security` (`ci/bin/security`), the SAST and Secret Detection templates
+(report-only; the host drops its own includes of them and any `SAST_DISABLED` /
+`SECRET_DETECTION_DISABLED` on schedules), `atom-ci-security-summary` and, at nightly,
+`atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` job as optional).
+Nothing else: the host keeps its tests, `sbom`, `licences`, build, release and deploy jobs. The
+jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
+the image. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
+an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
+`bundle lock` resolves against the host's gem servers: the `BUNDLE_*` credentials its build uses
+must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and
+`.bundler-audit.yml`.
+
+For the release (the version changes), the host's build job runs, after `ci/bin/sbom-verify`,
+`ci/bin/security-reports` (adds `licences.txt` and the two GitLab reports to the security job's
+`security-reports/`) and `ci/bin/gitlab-release store`, so a refused upload stops the image; it may
+then clear them from the build context, and keeps as artifacts the `sbom/` and `security-reports/`
+the image build writes (image SBOM and Trivy scan). Its release job needs `build`, `sbom`,
+`atom-ci-security`, `licences` and, as optional jobs, the tests and the two templates, and runs
+`ci/bin/security-reports`, `ci/bin/gitlab-release store` (the image's files; the rest counts as
+stored) and `ci/bin/gitlab-release release`, so the GitLab Release links every file.
 
 ## Trivy pin
 
