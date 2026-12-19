@@ -71,3 +71,22 @@ On GitLab the SBOM was stored in the Generic package registry, but nothing linke
 - `ci/bin/gitlab-release release`, after publishing, creates the GitLab Release `<version>` (its tag on the published commit when missing) with one asset link per stored file, so `<project>/-/releases/<version>` lists the same files as a GitHub release.
 
 SPOT ATOMs get it from the line's `atom-ci-publish` and `atom-ci-release` jobs at their next release; a host app with an SBOM job calls the same script from its `build` job and a `release` job after it (the MyApp ACME host first). Both steps are re-runnable: a file already stored with the same sha256 is not uploaded again, an existing Release only gets the links it lacks. The job artifacts keep expiring after 30 days: the package registry is the permanent copy, so no `expire_in: never` on the SBOM job, which runs at every moment and would keep every branch's SBOM forever.
+
+## Amendment 2026-12-19: a Security report per check, kept with the SBOM
+
+The SBOM and the JUnit report were the only files kept per version. bundler-audit and Brakeman wrote only to the job log, and the SAST, secret detection and licence results lasted 30 days at most, so nobody could show which known vulnerabilities a released version contained. Decided in the spec [Missing CRA indicators](https://github.com/gabrieletassoni/thecore/issues/50) (stories 14-22).
+
+- **What.** Each security check of a released version leaves one **Security report**: bundler-audit, Brakeman, SAST, secret detection, the licence gate and, for images, the Trivy vulnerability scan. It stays in the tool's own format (native JSON where the tool has one), never converted, so it reads with that tool's documentation and nothing is lost.
+- **When.** The line's security command writes the files at the release and nightly moments, besides its log. Its blocking rules don't change. At push/PR it still only logs.
+- **Where.**
+  - On GitLab, the publish step uploads them to a Generic package `security-reports`, with the same version as `sbom` and `test-reports`, and `gitlab-release` links them from the GitLab Release.
+  - On GitHub, the same files are release assets (ADR 0006).
+  - A nightly keeps its Security reports as job artifacts, so the Nightly watcher can read each day's findings (ADR 0019). Only released versions keep them forever.
+- **Forever.** Like the SBOM, a released version's Security reports never expire.
+- **A failed upload blocks the release**, like a missing SBOM: a release never lacks its record.
+- **The image scan is kept, never blocking.** The Trivy scan of each published image is a Security report of that version, but its findings never stop a release: OS packages are never gated (ADR 0015). A missing image SBOM still blocks.
+- **One source per host.** Host apps run only the line's security job; their own unpinned brakeman and bundler-audit jobs go, after a check that no local check disappears with them.
+
+The findings in these reports, together with platform alerts and image and installation scans, feed the finding register and the **Patch time** of ADR 0019. New term in `GLOSSARY.md`: **Security report**.
+
+Known gap: Trivy is not yet pinned in `ci/versions.yml` as the decision above says. The same spec pins it there by digest (thecore#52, following thecore#37 after GHSA-69fq-xp46-6x23), as the only Trivy version for the line and the image build.

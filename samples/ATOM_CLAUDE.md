@@ -132,7 +132,7 @@ app — there's no Rails process to run them against in that case.
 
 ## ATOM test standard
 
-This ATOM follows thecore's **ATOM test standard** (thecore `GLOSSARY.md`, ADRs 0011–0018; the
+This ATOM follows thecore's **ATOM test standard** (thecore `GLOSSARY.md`, ADRs 0011–0019; the
 adoption path is thecore `docs/GUIDE.md` §4.2.3). Its CI is the shared **ATOM CI line**
 `atom-ci/v3`: the thin callers here (`.github/workflows/gempush.yml` or `.gitlab-ci.yml`) only
 reference it, so CI changes are made on the line, never in this repository. The line's

@@ -35,3 +35,7 @@ The nightly moment blocks: it runs brakeman with its EOL checks, fails on expire
 - The watcher's project concentrates write access to GitHub issues and actions, GitLab schedules and private tracker. Its masked variables and the GitHub PAT's scope are the boundary.
 - When the inventory's safety net reports a gap, registering the new ATOM, host app or installer is part of its adoption.
 - To check during implementation, not decisions: whether a group-token bot can own pipeline schedules on GitLab CE 19.5; how to hold 05:00 Europe/Rome given that GitHub `schedule:` cron runs in UTC (use a time-zone option if GitHub offers one, otherwise accept the one-hour shift with daylight saving); and how each platform implements the single infrastructure retry.
+
+## Amendment 2026-12-19: the watcher also builds the finding register
+
+A nightly's outcome is no longer only red or green. Each nightly keeps its Security reports as job artifacts (ADR 0016 amendment 2026-12-19), and the installers' re-scan of the Installation SBOM produces one too. After its schedule and tracker steps, the watcher reads them, with the release Security reports and the GitHub Dependabot and code scanning alerts, and publishes the **finding register** that gives the **Patch time** (ADR 0019). The "Nightly red" item stays the signal to act; the register is the record of how long each finding stayed open. Its GitHub PAT gains read access to Dependabot and code scanning alerts for this.

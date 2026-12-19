@@ -64,6 +64,14 @@ _Avoid_: nightly monitor, CI bot, schedule checker
 Behaviour of an ATOM that runs only when a gem, ATOM or host class outside its dependency closure is loaded. The ATOM test standard admits it only as an extension point the other side fills, or as a host contract. See ADR 0014.
 _Avoid_: soft dependency, plugin hook, conditional feature
 
+**Patch time**:
+For one vulnerability in one product, the time from the day our own checks first detect it (nightly, platform alert, image scan) to the publication of the first release of that product whose Security report no longer contains it. Measured per product and per severity; an expiring ignore does not end it, only a release does.
+_Avoid_: fix time, MTTR, time to remediate
+
+**Security report**:
+The result of one security check (dependency audit, static analysis, secret detection, licence check, image scan) for one released version, in the tool's own format, kept forever with that version's SBOM and linked from its release.
+_Avoid_: scan log, audit output, scan artifact
+
 **thecore_generators**:
 The dedicated gem hosting all of thecore's Rails-native scaffolding: the generator hook for Model/Migration, the inverse-association wiring, the `thecore:check_practices` rake task (JSON output, `--fix` flag — see ADR 0004), and the Root/Member Action generators. The ATOM generator, the application-creation template (invoked via `rails new -m`, not a generator), and Collection Action support remain a later, unscoped phase. See ADR 0002 and ADR 0004.
 _Avoid_: thecore generator, scaffolding gem
