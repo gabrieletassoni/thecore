@@ -1,0 +1,13 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:not-a-uuid",
+  "version": 1,
+  "components": [
+    {
+      "type": "container",
+      "name": "redis:7.4-bookworm",
+      "hashes": [{ "alg": "sha256", "content": "19f8c410eb39" }]
+    }
+  ]
+}

@@ -1,0 +1,148 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:9b5d1e15-ba53-46ab-9bcc-20ba66844329",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-19T09:43:09+00:00",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "manufacturer": {
+            "name": "Aqua Security Software Ltd."
+          },
+          "group": "aquasecurity",
+          "name": "trivy",
+          "version": "0.75.0"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "pkg:oci/redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669?arch=amd64&repository_url=index.docker.io%2Flibrary%2Fredis",
+      "type": "container",
+      "name": "redis:7.4-bookworm",
+      "purl": "pkg:oci/redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669?arch=amd64&repository_url=index.docker.io%2Flibrary%2Fredis",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:191e22d0dd83abfdd498f8c5c3ecad2413c10c730ce8b12c368caa43b3c18a7d"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:3a956376f77f486dc16a7b682355dc3ad295bad93a6b00813e234af649e1de35"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:41fee27b5264a0ffc3b6f671e81c58857737b9618a10a3ff0f9c7aa8790778a5"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:721f1fcc5ebfc6c715660be3011b0d391f85cc32d4c8dec9778d3015b39117d6"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:d63e67c39192229c6fb7b4faebcfe630567aa2650f39af3ea02e431285aa91f8"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:ec942b7e34ffedd8bc90eaa194d0b91defc1448e9ba4e797e025c7fcb0bbc7c2"
+        },
+        {
+          "name": "aquasecurity:trivy:ImageID",
+          "value": "sha256:a2b507fe6b2e82fcb18886555c8366638942bc435c61b4d93d76296dd34ae500"
+        },
+        {
+          "name": "aquasecurity:trivy:Reference",
+          "value": "redis:7.4-bookworm"
+        },
+        {
+          "name": "aquasecurity:trivy:RepoDigest",
+          "value": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669"
+        },
+        {
+          "name": "aquasecurity:trivy:RepoTag",
+          "value": "redis:7.4-bookworm"
+        },
+        {
+          "name": "aquasecurity:trivy:SchemaVersion",
+          "value": "2"
+        },
+        {
+          "name": "aquasecurity:trivy:Size",
+          "value": "116094464"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "2659d71c-a4b9-42bc-a120-baa4de208192",
+      "type": "operating-system",
+      "name": "debian",
+      "version": "12.15",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "os-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "debian"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:deb/debian/adduser@3.134?arch=all&distro=debian-12.15",
+      "type": "library",
+      "supplier": {
+        "name": "Debian Adduser Developers <adduser@packages.debian.org>"
+      },
+      "name": "adduser",
+      "version": "3.134",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-or-later"
+          }
+        },
+        {
+          "license": {
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:deb/debian/adduser@3.134?arch=all&distro=debian-12.15",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:LayerDiffID",
+          "value": "sha256:ec942b7e34ffedd8bc90eaa194d0b91defc1448e9ba4e797e025c7fcb0bbc7c2"
+        },
+        {
+          "name": "aquasecurity:trivy:LayerDigest",
+          "value": "sha256:4f533ded413922a274cb1da49863b31e97ccade8007d1238b7644a7534bc3200"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "adduser@3.134"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "debian"
+        },
+        {
+          "name": "aquasecurity:trivy:SrcName",
+          "value": "adduser"
+        },
+        {
+          "name": "aquasecurity:trivy:SrcVersion",
+          "value": "3.134"
+        }
+      ]
+    }
+  ]
+}

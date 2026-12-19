@@ -1,0 +1,20 @@
+# Fixture installer compose (installation_sbom_test.rb): two Sites, a host image per Site from the
+# env file, third-party images hard-coded, one pinned by digest only.
+x-common: &common
+  restart: unless-stopped
+services:
+  proxy:
+    <<: *common
+    image: nginxproxy/nginx-proxy:1.11.6
+  nat:
+    image: marcnuri/port-forward@sha256:fd7042c165b1afd4bfab7f7ce474344ecf6364233d839b2b756affa148325952
+  cache:
+    image: redis:7.4-bookworm
+  backend:
+    image: ${IMAGE_TAG_BACKEND:?missing IMAGE_TAG_BACKEND}
+    environment:
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?missing SECRET_KEY_BASE}
+  worker:
+    image: ${IMAGE_TAG_BACKEND}
+  frontend:
+    image: ${IMAGE_TAG_FRONTEND:-registry.example.com/spot/frontend/app/frontend-default:1.0.0}

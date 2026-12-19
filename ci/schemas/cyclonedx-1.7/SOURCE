@@ -1,0 +1,4 @@
+CycloneDX 1.7 JSON schemas, unchanged copies of
+https://raw.githubusercontent.com/CycloneDX/specification/1.7/schema/{bom-1.7,spdx,jsf-0.82,cryptography-defs}.schema.json
+(Apache-2.0, OWASP CycloneDX), read by ci/scripts/sbom_validate.rb. Refresh together with the
+CycloneDX version the line writes (ADR 0016).

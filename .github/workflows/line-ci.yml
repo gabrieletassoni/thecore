@@ -31,5 +31,8 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
+      - name: Install the CycloneDX schema validator (ci/bin/sbom-validate)
+        run: |
+          gem install --no-document json_schemer -v "$(sed -nE 's/^ *ATOM_CI_JSON_SCHEMER_VERSION: *"([^"]+)".*/\1/p' ci/versions.yml)"
       - name: Run the tests of ci/bin and ci/scripts
         run: for t in ci/test/*_test.rb; do ruby "$t" || exit 1; done

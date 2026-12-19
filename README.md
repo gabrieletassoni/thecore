@@ -8,7 +8,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
 | `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, report-only SAST / Secret Detection, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
-| `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), in GitLab `variables:` syntax |
+| `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
@@ -18,6 +18,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
 | `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
+| `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
 No Redis on this line: PostgreSQL is the only service (ADR 0011 amendment, ADR 0017).
@@ -241,8 +242,9 @@ stored) and `ci/bin/gitlab-release release`, so the GitLab Release links every f
 ## Trivy pin
 
 `ATOM_CI_TRIVY_VERSION` and `ATOM_CI_TRIVY_IMAGE` (`aquasec/trivy:<version>@sha256:<index digest>`)
-are the one Trivy for the image build of thecore_devcontainer and the installer CI (ADR 0016); no
-job of this line runs Trivy, so callers that don't use it see two unused variables. The digest is
+are the one Trivy for the image build of thecore_devcontainer and the installer CI (ADR 0016); only
+the installer CI (`installer-ci-image-sboms`) runs it on this line, so ATOM callers see two unused
+variables. The digest is
 mandatory (thecore#37, after GHSA-69fq-xp46-6x23) and `ci/test/versions_test.rb` fails without it.
 A bump changes both keys: take the digest of the multi-arch index (`docker buildx imagetools
 inspect aquasec/trivy:<version>`, the top `Digest:`). thecore_devcontainer's `bin/check-ci-versions`
@@ -251,6 +253,54 @@ then fails until its own Trivy follows. Where Trivy runs as an image (the image 
 thecore_devcontainer (`.github/workflows/trivy.yml`) instead installs Trivy by version through
 `aquasecurity/trivy-action` (pinned by commit SHA), whose `version:` input takes a release, not a
 digest: there the drift check holds `version:` to `ATOM_CI_TRIVY_VERSION`, and that is the pin.
+
+## Installer CI
+
+An installer (`installations/docker/<name>` on GitLab: a compose and one env file per Site) gets its
+Installation SBOM (ADR 0016) from `ci/gitlab/installer-ci.yml`. Thin caller:
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/installer-ci.yml
+variables:
+  INSTALLER_COMPOSE_FILES: docker-compose.yml # comma-separated; default docker-compose.yml
+  INSTALLER_ENV_FILES: sites/*.env            # comma-separated globs, one file per Site; default .env
+```
+
+Jobs, at every branch and tag pipeline (never a deploy):
+
+1. `installer-ci-plan` (`ci/bin/installation-sbom plan`): the image of every service, for every
+   Site (compose variable interpolation with that Site's env file; no value is ever printed), into
+   `installation/plan.json`. Fails on an image without an exact tag: `latest`, no tag, or an image
+   variable left unset. A digest alone (`image@sha256:...`) is exact. An image of the GitLab
+   registry (`CI_REGISTRY`) whose host project published its image SBOM (package `sbom`, version
+   `<tag>`, `image-<repo>-<tag>.cdx.json`, written by thecore_devcontainer's `image-sbom.sh`, its
+   `.sha256` checked) is linked from there; the installer's `CI_JOB_TOKEN` must be on that
+   project's job token allowlist to read it. Every other image is listed in
+   `installation/generate.txt`.
+2. `installer-ci-image-sboms`: the pinned Trivy (`ATOM_CI_TRIVY_IMAGE`, job image) writes the SBOM
+   of each listed image to `sbom/image-<path>-<tag>.cdx.json`, straight from the registry (no Docker
+   daemon). Credentials only for `CI_REGISTRY`, in a Docker config file. An image Trivy cannot pull
+   or scan fails the job: no Installation SBOM.
+3. `installer-ci-installation-sbom` (`ci/bin/installation-sbom write`): `sbom/<project>-<version>.cdx.json`,
+   CycloneDX 1.7, supplier Bancolini, licence `LicenseRef-Bancolini-Proprietary`, one `container`
+   component per image (`bom-ref` and `name` = the image reference) with the digest Trivy recorded
+   (`hashes`, property `thecore:installation:digest`), two `bom` external references (the BOM-Link
+   `urn:cdx:<serial>/<version>` and the stored file's URL with its sha256) and properties
+   `thecore:installation:{sbom-source,service,site}`. The image SBOMs are linked, never merged.
+   Writes the `.sha256` of the Installation SBOM and of every generated image SBOM, then validates
+   every SBOM (installation, generated, published) against the CycloneDX 1.7 JSON schema with
+   `ci/bin/sbom-validate` (schemas vendored in `ci/schemas/cyclonedx-1.7`, json_schemer at
+   `ATOM_CI_JSON_SCHEMER_VERSION`); an invalid file fails the job. The gem SBOM gate
+   (`ci/bin/sbom-verify`) does not run the schema validation yet. Version: the tag,
+   or `dry-run-<short sha>` on a branch, where the files stay a 30-day artifact.
+4. `installer-ci-release`, tag pipelines only: `ci/bin/gitlab-release store` + `release`: the
+   Installation SBOM, the generated image SBOMs and their `.sha256` in the Generic package `sbom`
+   `<tag>` (kept forever), and the GitLab Release `<tag>` linking them. Published host image SBOMs
+   stay in their host project and are only linked.
+
+Tag a release on a commit whose branch pipeline is green; the tag is the installer's version.
 
 ## Licence gate
 

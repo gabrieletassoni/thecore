@@ -1,0 +1,144 @@
+# Installer CI of the ATOM CI line atom-ci/v3, GitLab only (ADR 0016, Installation SBOM). An
+# installer (installations/docker/<name>: a compose, one env file per Site) includes
+# ci/versions.yml and this file from the same ref and names its compose and env files:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/installer-ci.yml
+#   variables:
+#     INSTALLER_COMPOSE_FILES: docker-compose.yml   # comma-separated, default docker-compose.yml
+#     INSTALLER_ENV_FILES: sites/*.env              # comma-separated globs, one file per Site, default .env
+#
+# Every branch pipeline and every tag pipeline:
+#   installer-ci-plan              the images of every service for every Site; fails on an image
+#                                  without an exact tag (`latest`, no tag, a variable left unset).
+#                                  A host image whose project published its image SBOM is linked
+#                                  from there (the installer's CI_JOB_TOKEN must be on that
+#                                  project's job token allowlist, else its SBOM is generated).
+#   installer-ci-image-sboms       the pinned Trivy (ATOM_CI_TRIVY_IMAGE) writes the SBOM of every
+#                                  other image, from the registry (no Docker daemon); an image it
+#                                  cannot pull or scan fails the job.
+#   installer-ci-installation-sbom sbom/<project>-<version>.cdx.json (+ .sha256): a `container`
+#                                  component per image with its digest and links to its SBOM.
+#                                  Version = the tag, or dry-run-<short sha> on a branch (artifact).
+#                                  Every SBOM is validated against the CycloneDX 1.7 schema
+#                                  (ci/bin/sbom-validate); an invalid one fails the job.
+# Tag pipeline only:
+#   installer-ci-release           the Installation SBOM, the generated image SBOMs and their
+#                                  .sha256 into the Generic package `sbom` <tag> (kept forever) and
+#                                  the GitLab Release <tag> linking them (ci/bin/gitlab-release).
+#
+# The installer CI never deploys anywhere: Sites are updated by hand on their servers.
+
+stages:
+  - test
+  - release
+
+variables:
+  INSTALLER_COMPOSE_FILES: docker-compose.yml
+  INSTALLER_ENV_FILES: .env
+
+.installer-ci-retry:
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - runner_external_dependency_failure
+      - api_failure
+      - scheduler_failure
+      - stuck_pending_with_matching_runners
+      - server_timeout_running
+
+.installer-ci-rules:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH
+
+.installer-ci:
+  extends: [.installer-ci-retry, .installer-ci-rules]
+  image: $ATOM_CI_JOB_IMAGE
+  cache: []
+  # The line's scripts at the ref this file was included from (read from the caller's include).
+  before_script:
+    - |
+      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/gabrieletassoni/thecore/(.+)/ci/gitlab/installer-ci\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
+      if [ -z "$ref" ]; then echo "No installer-ci include found in ${CI_CONFIG_PATH:-.gitlab-ci.yml}"; exit 1; fi
+      echo "ATOM CI line ref: $ref"
+      rm -rf .atom-ci
+      git init --quiet .atom-ci
+      git -C .atom-ci fetch --quiet --depth 1 https://github.com/gabrieletassoni/thecore.git "$ref"
+      git -C .atom-ci checkout --quiet FETCH_HEAD
+
+installer-ci-plan:
+  extends: .installer-ci
+  stage: test
+  needs: []
+  script:
+    - .atom-ci/ci/bin/installation-sbom plan --compose "$INSTALLER_COMPOSE_FILES" --env-files "$INSTALLER_ENV_FILES" --out installation
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - installation/
+
+installer-ci-image-sboms:
+  extends: [.installer-ci-retry, .installer-ci-rules]
+  stage: test
+  needs: [installer-ci-plan]
+  image:
+    name: $ATOM_CI_TRIVY_IMAGE
+    entrypoint: [""]
+  cache: []
+  script:
+    # Registry credentials only for the GitLab registry, in a Docker config Trivy reads: never on a
+    # command line, never sent to Docker Hub.
+    - |
+      export DOCKER_CONFIG="$PWD/.installer-ci-docker"
+      mkdir -p "$DOCKER_CONFIG" sbom
+      auth="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
+      printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$auth" > "$DOCKER_CONFIG/config.json"
+      trivy --version
+      count=0
+      while read -r ref file; do
+        [ -n "$ref" ] || continue
+        echo "Image SBOM of $ref"
+        if ! trivy image --quiet --image-src remote --cache-dir .trivycache --format cyclonedx --output "sbom/$file" "$ref"; then
+          echo "ERROR: Trivy could not pull or scan $ref: no Installation SBOM (ADR 0016)." >&2
+          exit 1
+        fi
+        count=$((count + 1))
+      done < installation/generate.txt
+      rm -rf "$DOCKER_CONFIG"
+      # Trivy runs as root; the next job (ATOM_CI_JOB_IMAGE, not root) writes the .sha256 files here.
+      chmod -R a+rwX sbom
+      echo "$count image SBOMs generated"
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - sbom/
+
+installer-ci-installation-sbom:
+  extends: .installer-ci
+  stage: test
+  needs: [installer-ci-plan, installer-ci-image-sboms]
+  script:
+    - .atom-ci/ci/bin/installation-sbom write --name "$CI_PROJECT_NAME" --version "${CI_COMMIT_TAG:-dry-run-$CI_COMMIT_SHORT_SHA}" --out installation
+    # CycloneDX 1.7 schema validation of every file to release (and of the linked published ones):
+    # an invalid SBOM fails the job, so no Release.
+    - export GEM_HOME="$PWD/.installer-ci-gems" GEM_PATH="$PWD/.installer-ci-gems:$(ruby -e 'print Gem.default_path.join(":")')"
+    - gem install --no-document json_schemer -v "${ATOM_CI_JSON_SCHEMER_VERSION:?ci/versions.yml pins it}"
+    - .atom-ci/ci/bin/sbom-validate sbom/*.cdx.json $(find installation/published -name '*.cdx.json' 2>/dev/null)
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - installation/
+      - sbom/
+
+installer-ci-release:
+  extends: .installer-ci
+  stage: release
+  needs: [installer-ci-installation-sbom]
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - .atom-ci/ci/bin/gitlab-release store --name "$CI_PROJECT_NAME" --version "$CI_COMMIT_TAG" --junit-dir none --security-dir none
+    - .atom-ci/ci/bin/gitlab-release release --name "$CI_PROJECT_NAME" --version "$CI_COMMIT_TAG" --junit-dir none --security-dir none --description "Installation SBOM of $CI_PROJECT_NAME $CI_COMMIT_TAG and the SBOMs of its images (thecore ADR 0016)."
