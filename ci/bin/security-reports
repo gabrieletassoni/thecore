@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Security reports of a release (thecore#53, ADR 0016), the same on GitHub and GitLab: run by the
+# publish job in the ATOM's directory, it completes the security job's security-reports/
+# (brakeman.json, bundler-audit.json) with the other check results of the same pipeline, each in
+# its tool's own format: the licence report (licences/report.txt → licences.txt) and, on GitLab,
+# the SAST and Secret Detection reports (gl-sast-report.json, gl-secret-detection-report.json).
+# A check that did not run is left out. The publish job then keeps the directory forever with the
+# version: GitLab package `security-reports` (ci/bin/gitlab-release), GitHub release assets.
+set -euo pipefail
+dir=security-reports
+mkdir -p "$dir"
+[ -s licences/report.txt ] && cp licences/report.txt "$dir/licences.txt"
+for f in gl-sast-report.json gl-secret-detection-report.json; do
+  [ -s "$f" ] && cp "$f" "$dir/$f"
+done
+echo "Security reports:"
+ls -1 "$dir" | sed 's/^/  /'

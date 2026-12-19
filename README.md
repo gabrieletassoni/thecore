@@ -11,10 +11,11 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
-| `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256` and JUnit report into the Generic package registry, and the GitLab Release linking them |
+| `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256`, JUnit report and Security reports into the Generic package registry, and the GitLab Release linking them |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
+| `ci/bin/security-reports` | Publish step: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
 No Redis on this line: PostgreSQL is the only service (ADR 0011 amendment, ADR 0017).
@@ -75,13 +76,16 @@ The `sbom` job (`atom-ci-sbom` on GitLab) resolves the ATOM's own Gemfile with l
 installs it and writes `sbom/<gem>-<version>.cdx.json` plus `<…>.cdx.json.sha256` (`sha256sum`
 format), kept as a job artifact at every moment. At release, publish runs `ci/bin/sbom-verify`
 before pushing the gem: a missing SBOM, a wrong `.sha256` or an SBOM of another version blocks it.
-Then the SBOM, its `.sha256` and the JUnit report are kept forever with the version:
+Then the SBOM, its `.sha256`, the JUnit report and the Security reports (see Security) are kept
+forever with the version:
 
-- GitHub (thecore_* ATOMs): assets of the GitHub release `<version>`.
+- GitHub (thecore_* ATOMs): assets of the GitHub release `<version>`, the Security reports as
+  `<gem>-<version>-<report>`.
 - GitLab (SPOT ATOMs): `ci/bin/gitlab-release store` in `atom-ci-publish` uploads them, before the
   gem is pushed, to the project's Generic package registry (never expires): package `sbom` (the
-  SBOM and its `.sha256`) and package `test-reports` (`<gem>-<version>-<report>.xml`), version
-  `<version>`. After the push, `atom-ci-release` runs `ci/bin/gitlab-release release`: the GitLab
+  SBOM and its `.sha256`), package `test-reports` (`<gem>-<version>-<report>.xml`) and package
+  `security-reports` (`<gem>-<version>-<report>`, every file of `security-reports/`, option
+  `--security-dir`), version `<version>`. A refused upload fails the job, so the gem is not pushed. After the push, `atom-ci-release` runs `ci/bin/gitlab-release release`: the GitLab
   Release `<version>` (tag created on the published commit when missing) with one asset link per
   stored file, so `<project>/-/releases/<version>` lists the same files as the GitHub release, each
   also at `<project>/-/releases/<version>/downloads/<file>`. A job of its own, re-runnable alone:
@@ -93,8 +97,8 @@ GitLab reads this line's files through raw.githubusercontent.com, which serves a
 5 minutes old: a release pushed in the first minutes after a push to this branch runs the previous
 jobs (check with the project's CI lint, `include_merged_yaml`, before releasing a canary).
 
-GitLab only: `ATOM_CI_PUBLISH_DRY_RUN` set on a publish job uploads to packages `sbom-dry-run` and
-`test-reports-dry-run` instead, pushes no gem and creates no Release (a canary aid; publish still
+GitLab only: `ATOM_CI_PUBLISH_DRY_RUN` set on a publish job uploads to packages `sbom-dry-run`,
+`test-reports-dry-run` and `security-reports-dry-run` instead, pushes no gem and creates no Release (a canary aid; publish still
 runs only where its rules allow).
 
 Supplier: `Gabriele Tassoni` on GitHub, `Bancolini` on GitLab, or `ATOM_CI_SBOM_SUPPLIER`.
@@ -108,7 +112,8 @@ SPDX id or expression): the SBOM is `sbom/<app>-<version>.cdx.json`, its `metada
 the Gemfile's gems. `ci/bin/sbom-subject` prints what the SBOM describes (`gem|app <name> <version>`).
 A host app's image release runs `ci/bin/gitlab-release store` in its build job (before the image)
 and `ci/bin/gitlab-release release` in a job after it, with the JUnit report of its test job in
-`tmp/junit/` (`ATOM_CI_JUNIT_DIR`), when it writes one.
+`tmp/junit/` (`ATOM_CI_JUNIT_DIR`), when it writes one, and the Security reports in
+`security-reports/` when it has them (none: nothing is linked, as before).
 
 Writer (`ruby ci/scripts/sbom_writer.rb --gemfile Gemfile --supplier NAME --output FILE
 [--gem-path DIR]... [--tool-version V] [--component-name NAME --component-version V
@@ -160,6 +165,24 @@ Report-only, never in publish's `needs`: CodeQL on GitHub (the repository's code
 setup, a repo setting, not a job of this line) and, on GitLab, the SAST + Secret Detection
 templates (included by `ci/gitlab/atom-ci.yml`, push pipelines only) with
 `atom-ci-security-summary` turning orange on findings. An ATOM turns the line on only once green.
+
+### Security reports (thecore#53, ADR 0016)
+
+At release and nightly, `ci/bin/security` also writes each tool's native JSON into
+`security-reports/`, with the same log and the same exit status: `brakeman.json` (only where `app/`
+exists; brakeman's `-o /dev/stdout -o security-reports/brakeman.json`) and `bundler-audit.json`
+(`bundle-audit check --format json --output …`, a second run on the database just updated). Push
+writes none. The job keeps the directory as an artifact (`security-reports` on GitHub, 30 days on
+GitLab): at nightly, the day's findings for the Nightly watcher.
+
+At release, publish runs `ci/bin/security-reports`, which adds the other check results of the same
+pipeline in their own format: `licences.txt` (the licence job's `licences/report.txt`) and, on
+GitLab, `gl-sast-report.json` and `gl-secret-detection-report.json` (`atom-ci-publish` needs
+`semgrep-sast` and `secret_detection` as optional jobs, for their reports only). A check that did
+not run is left out. Then they are kept forever with the version, next to the SBOM and JUnit report
+(see Gem SBOM): GitLab package `security-reports`, GitHub release assets. A failed upload fails
+the release. GitHub has no SAST or Secret Detection report in the pipeline: CodeQL and secret
+scanning results stay in the repository's code scanning and secret scanning alerts.
 
 ## Licence gate
 

@@ -13,11 +13,12 @@
 #
 # Moments: every branch pipeline (push, web, and the nightly schedule, which the Nightly watcher
 # creates outside the file) runs lint + test + sbom + security + licences; a push to release/3 that changes the version
-# also publishes, only if every job is green (needs), with the SBOM and the JUnit report uploaded to
-# the project's Generic package registry and linked from the GitLab Release <version>, the
-# equivalent of the GitHub release (ADR 0016). Security (thecore#26): brakeman blocks at every moment, bundler-audit at release and nightly (ci/bin/security, shared with GitHub). GitLab
-# SAST + Secret Detection are report-only: never in atom-ci-publish's needs. A caller that still
-# includes the two templates itself can drop them: they come from here.
+# also publishes, only if every job is green (needs), with the SBOM, the JUnit report and the
+# Security reports uploaded to the project's Generic package registry and linked from the GitLab
+# Release <version>, the equivalent of the GitHub release (ADR 0016). Security (thecore#26): brakeman blocks at every moment, bundler-audit at release and nightly (ci/bin/security, shared with GitHub). GitLab
+# SAST + Secret Detection are report-only: atom-ci-publish needs them only as optional jobs for
+# their reports, and they allow failure, so they never block it. A caller that still includes the
+# two templates itself can drop them: they come from here.
 
 include:
   - template: Jobs/SAST.gitlab-ci.yml
@@ -107,12 +108,19 @@ atom-ci-sbom:
     paths:
       - sbom/
 
+# Release and nightly also write each tool's native JSON into security-reports/ (Security reports,
+# thecore#53): kept for publish at release, as the nightly's findings for the Nightly watcher.
 atom-ci-security:
   extends: .atom-ci
   stage: test
   needs: []
   script:
     - .atom-ci/ci/bin/security
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - security-reports/
 
 # Report-only scanners (GitLab templates). On CE they stay green whatever they find; the summary
 # job lists the findings and turns orange (allow_failure). Push pipelines only, not the nightly.
@@ -176,7 +184,17 @@ atom-ci-publish:
   extends: .atom-ci-retry
   image: $ATOM_CI_JOB_IMAGE
   stage: release
-  needs: [atom-ci-lint, atom-ci-test, atom-ci-sbom, atom-ci-security, atom-ci-licences]
+  needs:
+    - atom-ci-lint
+    - atom-ci-test
+    - atom-ci-sbom
+    - atom-ci-security
+    - atom-ci-licences
+    # For their reports only: allow_failure, so a finding never blocks publishing.
+    - job: semgrep-sast
+      optional: true
+    - job: secret_detection
+      optional: true
   rules:
     - if: $CI_COMMIT_TAG
       when: never
@@ -189,9 +207,12 @@ atom-ci-publish:
     - !reference [.atom-ci, before_script]
   script:
     # No SBOM, no publishing: the SBOM is checked and stored before the gem is pushed. The Generic
-    # package registry keeps it forever: package sbom (SBOM + .sha256) and package test-reports
-    # (the JUnit report of atom-ci-test), version <version> (ci/bin/gitlab-release).
+    # package registry keeps it forever: package sbom (SBOM + .sha256), package test-reports
+    # (the JUnit report of atom-ci-test) and package security-reports (brakeman, bundler-audit,
+    # licences, SAST, Secret Detection; thecore#53), version <version> (ci/bin/gitlab-release).
+    # A refused upload fails this job, so the gem is not pushed.
     - .atom-ci/ci/bin/sbom-verify
+    - .atom-ci/ci/bin/security-reports
     - .atom-ci/ci/bin/gitlab-release store
     - |
       if [ -n "${ATOM_CI_PUBLISH_DRY_RUN:-}" ]; then
@@ -211,9 +232,10 @@ atom-ci-publish:
     paths:
       - tmp/junit/
       - sbom/
+      - security-reports/
 
 # The GitLab Release of the published version, the equivalent of the GitHub release: tag <version>
-# on the published commit, with links to the stored SBOM, .sha256 and JUnit report. A job of its
+# on the published commit, with links to the stored SBOM, .sha256, JUnit and Security reports. A job of its
 # own so a failure here is retried alone, never by pushing the gem again; re-running it only adds
 # missing links. The tag pipeline it triggers runs nothing (every job here skips tags).
 atom-ci-release:

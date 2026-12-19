@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
 # Permanent release evidence on GitLab (ADR 0016), the equivalent of the GitHub release the line's
-# publish job creates: the SBOM, its .sha256 and the JUnit report of a published version go to the
-# project's Generic package registry, which never expires, and a GitLab Release tagged with the
-# version links them as its assets.
+# publish job creates: the SBOM, its .sha256, the JUnit report and the Security reports of a
+# published version go to the project's Generic package registry, which never expires, and a GitLab
+# Release tagged with the version links them as its assets.
 #
 #   ruby gitlab_release.rb store   [options]   upload the files (package `sbom` for the SBOM and
-#                                              its .sha256, package `test-reports` for JUnit)
+#                                              its .sha256, package `test-reports` for JUnit,
+#                                              package `security-reports` for the Security reports)
 #   ruby gitlab_release.rb release [options]   create the Release <version> (tag created on
 #                                              --ref when missing) with a link per stored file,
 #                                              or add the missing links to an existing one
@@ -15,6 +16,9 @@
 #   --sbom-dir DIR                  default sbom
 #   --junit-dir DIR                 default $ATOM_CI_JUNIT_DIR or tmp/junit; missing or empty is
 #                                   fine (an ATOM or app without a JUnit reporter)
+#   --security-dir DIR              default security-reports: every file in it is a Security report
+#                                   (thecore#53), stored as <name>-<version>-<file>; missing or empty
+#                                   is fine (a caller that writes none)
 #   --ref REF                       commit the tag is created on, default $CI_COMMIT_SHA
 #   --description TEXT              the Release's description
 #
@@ -22,7 +26,8 @@
 # uploaded again, an existing Release only gets the links it lacks. GitLab: CI_API_V4_URL, CI_PROJECT_ID
 # and CI_JOB_TOKEN; outside a job (a backfill by hand) ATOM_CI_GITLAB_TOKEN, a token with the api
 # scope, is sent as PRIVATE-TOKEN instead. Tokens are never printed. ATOM_CI_PUBLISH_DRY_RUN set:
-# `store` uploads to `sbom-dry-run` / `test-reports-dry-run` and `release` does nothing.
+# `store` uploads to `sbom-dry-run` / `test-reports-dry-run` / `security-reports-dry-run` and
+# `release` does nothing.
 #
 # Exit 0 done, 1 GitLab refused or a file is missing, 2 usage error.
 require "digest"
@@ -40,11 +45,13 @@ class GitlabRelease
 
   attr_reader :name, :version
 
-  def initialize(name:, version:, sbom_dir:, junit_dir:, ref:, description:, env: ENV, out: $stdout)
+  def initialize(name:, version:, sbom_dir:, junit_dir:, ref:, description:, security_dir: "security-reports",
+                 env: ENV, out: $stdout)
     @name = name
     @version = version
     @sbom_dir = sbom_dir
     @junit_dir = junit_dir
+    @security_dir = security_dir
     @ref = ref
     @description = description
     @env = env
@@ -65,7 +72,9 @@ class GitlabRelease
       [package("sbom"), path, f]
     end
     junit = Dir[File.join(@junit_dir, "*.xml")].select { |f| File.size?(f) }.sort
-    files + junit.map { |path| [package("test-reports"), path, "#{name}-#{version}-#{File.basename(path)}"] }
+    security = Dir[File.join(@security_dir, "*")].select { |f| File.file?(f) && File.size?(f) }.sort
+    files + junit.map { |path| [package("test-reports"), path, "#{name}-#{version}-#{File.basename(path)}"] } +
+      security.map { |path| [package("security-reports"), path, "#{name}-#{version}-#{File.basename(path)}"] }
   end
 
   def store
@@ -181,13 +190,14 @@ if $PROGRAM_NAME == __FILE__
       o.on("--version VERSION") { |v| options[:version] = v }
       o.on("--sbom-dir DIR") { |v| options[:sbom_dir] = v }
       o.on("--junit-dir DIR") { |v| options[:junit_dir] = v }
+      o.on("--security-dir DIR") { |v| options[:security_dir] = v }
       o.on("--ref REF") { |v| options[:ref] = v }
       o.on("--description TEXT") { |v| options[:description] = v }
     end.parse!(ARGV)
     raise OptionParser::InvalidArgument, "command must be store or release" unless %w[store release].include?(command)
   rescue OptionParser::ParseError => e
     warn "#{e.message}\nUsage: ruby #{File.basename(__FILE__)} store|release [--name N --version V] [--sbom-dir D] " \
-         "[--junit-dir D] [--ref SHA] [--description TEXT]"
+         "[--junit-dir D] [--security-dir D] [--ref SHA] [--description TEXT]"
     exit 2
   end
   unless options[:name] && options[:version]
