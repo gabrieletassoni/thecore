@@ -308,4 +308,47 @@ class InstallationSbomTest < Minitest::Test
 
     assert_match(/IMAGE_TAG_BACKEND is not set/, error.message)
   end
+
+  # --- stacks: one compose per stack, each read only with its own env files (spot-acme) ---------
+
+  STACKS = File.join(FIXTURES, "stacks")
+
+  def stacks_plan
+    stacks = [[[File.join(STACKS, "tasks/docker-compose.yml")], [File.join(STACKS, "tasks/.env")]],
+              [[File.join(STACKS, "stock/docker-compose.yml")], [File.join(STACKS, "stock/.env")]],
+              [[File.join(STACKS, "proxy/docker-compose.yml")], []]]
+    InstallationSbom::Plan.build(stacks: stacks, registry: "registry.example.com", packages: FakePackages.new, out_dir: @dir)
+  end
+
+  def test_each_stack_compose_is_read_only_with_its_own_env_files
+    images = stacks_plan.images.to_h { |i| [i.ref, [i.services, i.sites]] }
+
+    assert_equal({
+                   "registry.example.com/spot/backend/tasks/backend:3.23.76" => [%w[backend], %w[tasks]],
+                   "registry.example.com/spot/frontend/tasks/planner:3.0.63" => [%w[planner], %w[tasks]],
+                   "redis:8.10.2-alpine" => [%w[cache], %w[tasks stock]],
+                   "registry.example.com/spot/backend/stock/backend:3.3.2" => [%w[backend], %w[stock]],
+                   "nginxproxy/nginx-proxy:1.11.6" => [%w[proxy], %w[proxy]]
+                 }, images)
+  end
+
+  def test_the_stacks_option_of_the_command_line
+    stacks = "#{STACKS}/tasks/docker-compose.yml=#{STACKS}/tasks/.env;" \
+             "#{STACKS}/stock/docker-compose.yml=#{STACKS}/stock/.env;#{STACKS}/proxy/docker-compose.yml="
+    out, err, status = run_cli("plan", "--stacks", stacks, "--out", "installation", env: { "CI_REGISTRY" => "registry.example.com" })
+
+    assert status.success?, err
+    refute_includes out + err, "not-a-secret"
+    assert_equal 5, JSON.parse(File.read(File.join(@dir, "installation/plan.json"))).size
+    assert_match(/nginx-proxy:1.11.6 \(proxy; Sites proxy\)/, out)
+  end
+
+  def test_without_stacks_every_compose_is_read_with_every_env_file
+    error = assert_raises(InstallationSbom::Failure) do
+      plan(compose: File.join(STACKS, "tasks/docker-compose.yml"), env_files: [File.join(STACKS, "stock/.env")])
+    end
+
+    assert_match(/IMAGE_TAG_PLANNER is not set/, error.message)
+  end
+
 end

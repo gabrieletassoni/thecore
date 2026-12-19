@@ -270,6 +270,16 @@ variables:
   # INSTALLER_TRIVYIGNORE: .trivyignore.yaml  # default; findings the nightly accepts, each with expired_at
 ```
 
+An installer made of several stacks, each compose with its own env file (spot-acme), sets
+`INSTALLER_STACKS` instead of the two lists: `;`-separated `compose[,compose]=glob[,glob]`, with an
+empty glob for a compose whose images are all hard-coded. Each compose is then read only with its
+own stack's env files, and the Site of an image is the stack's directory:
+
+```yaml
+variables:
+  INSTALLER_STACKS: "myapp/docker-compose.yml=myapp/.env;mystore/docker-compose.yml=mystore/.env;nginx/docker-compose.yml="
+```
+
 Jobs, at every branch and tag pipeline, never at the nightly schedule (never a deploy):
 
 1. `installer-ci-plan` (`ci/bin/installation-sbom plan`): the image of every service, for every

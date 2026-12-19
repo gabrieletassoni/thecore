@@ -1,0 +1,6 @@
+# Fixture stack (see tasks/docker-compose.yml).
+services:
+  backend:
+    image: ${IMAGE_TAG_BACKEND:?missing IMAGE_TAG_BACKEND}
+  cache:
+    image: redis:8.10.2-alpine
