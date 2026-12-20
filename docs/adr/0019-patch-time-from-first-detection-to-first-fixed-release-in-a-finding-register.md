@@ -36,3 +36,13 @@ The EU Cyber Resilience Act (Reg. 2024/2847) expects a manufacturer to handle vu
 - Every release must carry its Security reports (ADR 0016 amendment 2026-12-19), or the register can't tell a fixed finding from a missing report.
 - Phase C (private tracker map 7284) reads the register for the CRA status report.
 - New term in `GLOSSARY.md`: **Patch time**.
+
+## Amendment 2026-12-20: what the register counts and where it is published
+
+Decided while building the register (private ticket 7556), after its first run on real data.
+
+- **Image scans count only HIGH and CRITICAL.** For Trivy findings (host image scans in releases, installer re-scans of their Installation SBOM) a row exists only at HIGH or CRITICAL severity, whether or not upstream has a fix (`fix_available` says which). With every severity the first register had 170,000 rows (183 MB a day), almost all LOW or MEDIUM OS packages; with this threshold about 30,000. It is the threshold of the installer nightly's verdict. Every other tool (bundler-audit, Brakeman, SAST, Secret Detection, Dependabot, code scanning) counts every severity.
+- **Published** as the Nightly watcher project's Generic package `finding-register`, one version per day (`YYYY-MM-DD`), file `finding-register.json.gz`, written with the job's own token. The JSON carries `format` and `format_version`; a change of meaning bumps the version. Its fields and rules are in the watcher's README ("Finding register").
+- **Product = repository** until the inventory names products.
+- **Withdrawn** also covers an installer finding that disappears from a re-scan of the same release: the image did not change, the advisory did.
+- **Known limit**: an inline suppression (`nosemgrep`, a Brakeman ignore in code) removes the finding from the report, so the next release counts as its fix rather than as an accepted risk.
