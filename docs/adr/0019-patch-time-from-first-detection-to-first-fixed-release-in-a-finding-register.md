@@ -46,3 +46,10 @@ Decided while building the register (Odoo 7556), after its first run on real dat
 - **Product = repository** until the inventory names products.
 - **Withdrawn** also covers an installer finding that disappears from a re-scan of the same release: the image did not change, the advisory did.
 - **Known limit**: an inline suppression (`nosemgrep`, a Brakeman ignore in code) removes the finding from the report, so the next release counts as its fix rather than as an accepted risk.
+
+## Amendment 2026-12-20 (later): retired products
+
+Decided when the first two installers were archived (Odoo 7566, spec 7564: Florim lost, Fortunati never live).
+
+- **retired**: a row of a product that left the watcher's inventory (an archived repository, a customer that is no longer served). Its live rows become retired on the first run without the product, with the date; the product records when it left. Like withdrawn it is kept but left out of the Patch time, and never reopened: a finding seen again is a new row.
+- It is an added state, not a change of meaning of the existing ones, so `format_version` stays 1.
