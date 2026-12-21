@@ -19,7 +19,8 @@
 #
 # Every branch pipeline and every tag pipeline (not the nightly schedule):
 #   installer-ci-plan              the images of every service for every Site (or stack); fails on an image
-#                                  without an exact tag (`latest`, no tag, a variable left unset).
+#                                  without an exact tag (`latest` without a digest, no tag, a
+#                                  variable left unset).
 #                                  A host image whose project published its image SBOM is linked
 #                                  from there (the installer's CI_JOB_TOKEN must be on that
 #                                  project's job token allowlist, else its SBOM is generated).
