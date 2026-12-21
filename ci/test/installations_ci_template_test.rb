@@ -164,6 +164,10 @@ class InstallationsCiTemplateTest < Minitest::Test
 
     assert status.success?, out
     assert_includes out, "installation-sbom<plan --compose docker-compose.yml --env-files installations/initech/deployments/*.env --out installation>"
+    out, status = run_script("installations-ci-tag-installation-sbom", "CI_COMMIT_TAG" => "initech-v2.0.0-rc.1")
+    assert status.success?, out
+    assert_includes out, "installation-sbom<write --name thecore-installer-initech --version 2.0.0-rc.1 --tag initech-v2.0.0-rc.1 --out installation>",
+                    "the image SBOMs are linked from the package of the tag"
     out, status = run_script("installations-ci-release", "CI_COMMIT_TAG" => "initech-v2.0.0-rc.1")
     assert status.success?, out
     assert_includes out, "--name thecore-installer-initech --version 2.0.0-rc.1 --tag initech-v2.0.0-rc.1"

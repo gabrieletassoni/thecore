@@ -16,9 +16,10 @@
 #       into DIR/published/. Every other image is listed in DIR/generate.txt ("<ref> <file>" lines)
 #       for Trivy to write sbom/<file>. Fails (exit 1) on an image without an exact tag: `latest` without a digest,
 #       no tag at all, or a variable left unset.
-#   ruby installation_sbom.rb write --name NAME --version VERSION [--out DIR] [--sbom-dir DIR]
+#   ruby installation_sbom.rb write --name NAME --version VERSION [--tag TAG] [--out DIR] [--sbom-dir DIR]
 #       Writes sbom/<NAME>-<VERSION>.cdx.json and a .sha256 next to it and to every generated image
-#       SBOM. Fails (exit 1) when an image's SBOM is missing or records no digest (Trivy could not
+#       SBOM, linked from the package `sbom` <TAG> (default VERSION: the release's tag, where
+#       ci/bin/gitlab-release stores them). Fails (exit 1) when an image's SBOM is missing or records no digest (Trivy could not
 #       pull or scan it).
 #
 # Env files are read only for the variables the `image:` lines use; no value is ever printed.
@@ -351,7 +352,7 @@ module InstallationSbom
     USAGE = <<~TEXT
       Usage: ruby installation_sbom.rb plan  --compose FILE[,FILE] --env-files GLOB[,GLOB] [--out DIR] [--registry HOST]
              ruby installation_sbom.rb plan  --stacks "FILE[,FILE]=[GLOB[,GLOB]];..." [--out DIR] [--registry HOST]
-             ruby installation_sbom.rb write --name NAME --version VERSION [--out DIR] [--sbom-dir DIR]
+             ruby installation_sbom.rb write --name NAME --version VERSION [--tag TAG] [--out DIR] [--sbom-dir DIR]
     TEXT
 
     def self.run(argv, env: ENV, out: $stdout)
@@ -365,6 +366,7 @@ module InstallationSbom
         o.on("--registry HOST") { |v| options[:registry] = v }
         o.on("--name NAME") { |v| options[:name] = v }
         o.on("--version VERSION") { |v| options[:version] = v }
+        o.on("--tag TAG") { |v| options[:tag] = v }
         o.on("--sbom-dir DIR") { |v| options[:sbom_dir] = v }
       end.parse!(argv)
       case command
@@ -415,7 +417,7 @@ module InstallationSbom
       raise OptionParser::MissingArgument, "--name and --version" unless options[:name] && options[:version]
 
       packages_url = "#{env.fetch('CI_API_V4_URL', '').chomp('/')}/projects/#{env.fetch('CI_PROJECT_ID', '')}" \
-                     "/packages/generic/sbom/#{options[:version]}"
+                     "/packages/generic/sbom/#{options[:tag] || options[:version]}"
       path = Writer.new(name: options[:name], version: options[:version], plan_dir: options[:out],
                         sbom_dir: options[:sbom_dir], packages_url: packages_url).write
       images = JSON.parse(File.read(File.join(options[:out], "plan.json")))

@@ -297,6 +297,16 @@ class InstallationSbomTest < Minitest::Test
       bom = JSON.parse(File.read(File.join(@dir, "sbom/mystore-initech-1.0.0.cdx.json")))
       assert_equal "#{api}/projects/206/packages/generic/sbom/1.0.0/image-redis-7.4-bookworm.cdx.json",
                    bom["components"].find { |c| c["name"] == REDIS }.dig("externalReferences", 1, "url")
+
+      # An Installation's release (private ticket 7571): the image SBOMs are stored in the package of the tag,
+      # not of the version.
+      out, err, status = run_cli("write", "--name", "thecore-installer-initech", "--version", "2.0.0",
+                                 "--tag", "initech-v2.0.0", "--out", "installation", env: env)
+      assert status.success?, err + out
+      bom = JSON.parse(File.read(File.join(@dir, "sbom/thecore-installer-initech-2.0.0.cdx.json")))
+      assert_equal ["thecore-installer-initech", "2.0.0"], bom.dig("metadata", "component").values_at("name", "version")
+      assert_equal "#{api}/projects/206/packages/generic/sbom/initech-v2.0.0/image-redis-7.4-bookworm.cdx.json",
+                   bom["components"].find { |c| c["name"] == REDIS }.dig("externalReferences", 1, "url")
     end
   end
 

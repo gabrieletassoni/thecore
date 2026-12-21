@@ -216,7 +216,7 @@ installations-ci-listed:
   stage: test
   script:
     - !reference [.installations-ci-which, script]
-    - .atom-ci/ci/bin/installation-sbom write --name "$NAME" --version "$VERSION" --out installation
+    - .atom-ci/ci/bin/installation-sbom write --name "$NAME" --version "$VERSION" ${TAG:+--tag "$TAG"} --out installation
     # CycloneDX 1.7 schema validation of every file to release (and of the linked published ones):
     # an invalid SBOM fails the job, so no Release.
     - export GEM_HOME="$PWD/.installer-ci-gems" GEM_PATH="$PWD/.installer-ci-gems:$(ruby -e 'print Gem.default_path.join(":")' 2>/dev/null)"
