@@ -20,6 +20,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
 | `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
 | `ci/bin/installation-rescan`, `ci/scripts/installation_rescan.rb` | Installer nightly: re-scan of the latest release's Installation SBOM and its verdict (ADR 0016, Odoo 7554), see "Installer CI" |
+| `ci/gitlab/installations-ci.yml` | Installations CI (GitLab only): the CI of an Installer with several Installations, one chain of jobs, one release and one nightly per Installation (Odoo 7571), see "Installations CI" |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
 No Redis on this line: PostgreSQL is the only service (ADR 0011 amendment, ADR 0017).
@@ -244,7 +245,7 @@ stored) and `ci/bin/gitlab-release release`, so the GitLab Release links every f
 
 `ATOM_CI_TRIVY_VERSION` and `ATOM_CI_TRIVY_IMAGE` (`aquasec/trivy:<version>@sha256:<index digest>`)
 are the one Trivy for the image build of thecore_devcontainer and the installer CI (ADR 0016); only
-the installer CI (`installer-ci-image-sboms`, `installer-ci-nightly-rescan`) runs it on this line, so ATOM callers see two unused
+the installer CIs (`installer-ci-image-sboms`, `installer-ci-nightly-rescan` and their `installations-ci-*` twins) run it on this line, so ATOM callers see two unused
 variables. The digest is
 mandatory (thecore#37, after GHSA-69fq-xp46-6x23) and `ci/test/versions_test.rb` fails without it.
 A bump changes both keys: take the digest of the multi-arch index (`docker buildx imagetools
@@ -350,6 +351,58 @@ only these three jobs, and they run only on a schedule:
        statement: "gosu of postgres:15-bookworm; no fixed image yet"
        expired_at: 2027-03-31
    ```
+
+## Installations CI
+
+The Thecore Installer (`installations/docker/thecore-installer`) holds every on-premise customer
+as an **Installation**, a folder `installations/<installation>/` with one env file per Deployment in
+`deployments/` (the Installer's ADR 0002). `ci/gitlab/installations-ci.yml` gives each Installation
+the Installer CI above, on its own: its checks, its releases and its nightly. One-customer installers
+keep `installer-ci.yml`. The caller lists its Installations once, as the include's input:
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/installations-ci.yml
+    inputs:
+      installations: [depetro, coprob]
+# variables (the defaults):
+#   INSTALLER_COMPOSE_FILES: docker-compose.yml   read with each Deployment's env file
+#   INSTALLER_INSTALLATIONS_DIR: installations
+#   INSTALLER_CHECK: bin/check-config              run as `$INSTALLER_CHECK <installation>`
+#   INSTALLER_CHECK_PACKAGES: bash jq coreutils findutils grep sed git tar
+```
+
+**Branch pipelines**: `installations-ci-listed` fails when the input and the folders under
+`INSTALLER_INSTALLATIONS_DIR` differ (a new Installation is added to both), then one chain per
+Installation (`parallel:matrix`; each job needs only its own Installation's jobs, through
+`$[[ matrix.INSTALLATION ]]`, so one Installation's failure leaves the others' results intact):
+
+- `installations-ci-check: [<i>]`: `$INSTALLER_CHECK <i>` in `ATOM_CI_DOCKER_CLI_IMAGE` (the Docker
+  CLI pinned by digest in `ci/versions.yml`, no daemon), the packages above added with `apk`. Blocking.
+- `installations-ci-plan: [<i>]`, `installations-ci-image-sboms: [<i>]`,
+  `installations-ci-installation-sbom: [<i>]`: the three Installer CI jobs on the env files
+  `installations/<i>/deployments/*.env` only (a Deployment is a "site" in the SBOM properties),
+  writing the dry run `sbom/<project>-<i>-dry-run-<short sha>.cdx.json` (artifact, 30 days).
+
+**Releasing an Installation**: tag a commit whose branch pipeline is green with
+`<installation>-v<X.Y.Z>` (a pre-release suffix such as `-rc.1` is allowed; the Thecore Installer
+starts at 2.0.0). The tag pipeline runs one chain without a matrix, for the tag's Installation only
+(a GitLab rule cannot match a tag against a matrix variable, so the jobs read the Installation from
+the tag): `installations-ci-listed`, `installations-ci-tag-check`, `-tag-plan`, `-tag-image-sboms`,
+`-tag-installation-sbom`, then `installations-ci-release` (`ci/bin/gitlab-release --tag`). The
+Installation SBOM is `<project>-<i>-<X.Y.Z>.cdx.json` (component `<project>-<i>`, version `X.Y.Z`),
+stored with the generated image SBOMs and their `.sha256` in the Generic package `sbom` `<tag>`,
+and the GitLab Release `<tag>` links them. A tag that is not `<listed installation>-v<X.Y.Z>` (an
+old `1.0.0`-style tag included) fails every tag job before anything is read or released.
+
+**Nightly** (the schedule on the default branch, ADR 0018): one chain per Installation,
+`installations-ci-nightly-sboms: [<i>]` (`installation-rescan fetch --installation <i>`: the newest
+Release whose tag starts with `<i>-v`; an Installation without one fails its chain only),
+`installations-ci-nightly-rescan: [<i>]` (artifact `security-reports/`, kept when red, with
+`installations/<i>/.trivyignore.yaml` when present) and `installations-ci-nightly-verdict: [<i>]`, as
+in the Installer CI. The Nightly watcher reads each rescan job's reports into the finding register
+as one product per Installation (`<repo>:<installation>`, ADR 0019).
 
 ## Licence gate
 

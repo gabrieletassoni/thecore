@@ -1,0 +1,355 @@
+spec:
+  inputs:
+    installations:
+      type: array
+      description: "The Installations of the Installer: one folder each under INSTALLER_INSTALLATIONS_DIR."
+---
+# Installations CI of the ATOM CI line atom-ci/v3, GitLab only (ADR 0016, Installation SBOM; Odoo 7571):
+# the CI of an Installer holding several Installations (installations/docker/thecore-installer), each a
+# folder <INSTALLER_INSTALLATIONS_DIR>/<installation>/ with one env file per Deployment in deployments/.
+# A one-customer installer uses ci/gitlab/installer-ci.yml instead. The Installer includes
+# ci/versions.yml and this file from the same ref and lists its Installations once:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/installations-ci.yml
+#       inputs:
+#         installations: [depetro, coprob]
+#   variables:                                     # the defaults
+#     INSTALLER_COMPOSE_FILES: docker-compose.yml  # comma-separated, read with each Deployment's env file
+#     INSTALLER_INSTALLATIONS_DIR: installations
+#     INSTALLER_CHECK: bin/check-config            # run as `$INSTALLER_CHECK <installation>`, blocking
+#     INSTALLER_CHECK_PACKAGES: bash jq coreutils findutils grep sed git tar   # apk packages it needs
+#
+# An Installation is released by a tag <installation>-v<X.Y.Z>[-<pre>] (2.0.0 onwards in the Thecore
+# Installer): its Installation SBOM is <project>-<installation>-<X.Y.Z>.cdx.json, stored with the image
+# SBOMs in the Generic package `sbom` <tag> (kept forever) and linked from the GitLab Release <tag>.
+#
+# Branch pipelines, one chain per Installation (parallel:matrix, each job needing only its own
+# Installation's jobs), plus installations-ci-listed:
+#   installations-ci-listed            the input lists exactly the folders under INSTALLER_INSTALLATIONS_DIR
+#   installations-ci-check             $INSTALLER_CHECK <installation> in ATOM_CI_DOCKER_CLI_IMAGE, blocking
+#   installations-ci-plan              the images of every service for every Deployment of the Installation;
+#                                      fails on an image without an exact tag (ci/bin/installation-sbom plan)
+#   installations-ci-image-sboms       the pinned Trivy writes the SBOM of every image without a published one
+#   installations-ci-installation-sbom the dry-run Installation SBOM <project>-<installation>-dry-run-<sha>,
+#                                      validated against CycloneDX 1.7 (artifact, 30 days)
+# Tag pipelines, the tag's Installation only (no matrix: a rule cannot match a tag against a matrix
+# variable): installations-ci-listed, installations-ci-tag-{check,plan,image-sboms,installation-sbom}
+# as above, then installations-ci-release (ci/bin/gitlab-release --tag). A tag that is not
+# <listed installation>-v<X.Y.Z> fails every tag job before it reads anything.
+#
+# Nightly schedule only (the Nightly watcher creates it, ADR 0018), one chain per Installation:
+#   installations-ci-nightly-sboms     the Installation SBOM of the Installation's latest Release
+#                                      (<installation>-v*) and every image SBOM it links, hashes checked
+#   installations-ci-nightly-rescan    `trivy sbom --scanners vuln` of each image SBOM into
+#                                      security-reports/ (kept even when red: the Nightly watcher's
+#                                      finding register reads them, one product per Installation, ADR 0019),
+#                                      with <installation>/.trivyignore.yaml when present
+#   installations-ci-nightly-verdict   red on a HIGH or CRITICAL finding with a fix that no unexpired
+#                                      ignore accepts, an image left unscanned, an ignore without expired_at
+#
+# The CI never deploys: Deployments are updated on their servers with bin/update.
+
+stages:
+  - test
+  - release
+
+variables:
+  INSTALLER_COMPOSE_FILES: docker-compose.yml
+  INSTALLER_INSTALLATIONS_DIR: installations
+  INSTALLER_CHECK: bin/check-config
+  INSTALLER_CHECK_PACKAGES: bash jq coreutils findutils grep sed git tar
+
+.installations-ci-retry:
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - runner_external_dependency_failure
+      - api_failure
+      - scheduler_failure
+      - stuck_pending_with_matching_runners
+      - server_timeout_running
+
+.installations-ci-matrix:
+  parallel:
+    matrix:
+      - INSTALLATION: $[[ inputs.installations ]]
+
+.installations-ci-branch-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+.installations-ci-tag-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG
+
+.installations-ci-nightly-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH
+
+# The Installation and version of a job: on a branch the matrix's INSTALLATION and a dry run, on a tag
+# both read from <installation>-v<X.Y.Z>. NAME = the Installation SBOM's name, TAG = the Release's tag.
+.installations-ci-which:
+  script:
+    - |
+      listed='$[[ inputs.installations ]]'
+      TAG="${CI_COMMIT_TAG:-}"
+      if [ -n "$TAG" ]; then
+        INSTALLATION="${TAG%%-v[0-9]*}"
+        VERSION="${TAG#"$INSTALLATION"-v}"
+        case "$listed" in *"\"$INSTALLATION\""*) ;; *) INSTALLATION="" ;; esac
+        if [ -z "$INSTALLATION" ] || [ "$VERSION" = "$TAG" ] ||
+           ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$'; then
+          echo "ERROR: $TAG is not an Installation tag: <installation>-v<X.Y.Z>, the installation one of $listed" >&2
+          exit 1
+        fi
+      else
+        VERSION="dry-run-$CI_COMMIT_SHORT_SHA"
+      fi
+      NAME="$CI_PROJECT_NAME-$INSTALLATION"
+      echo "Installation $INSTALLATION, version $VERSION"
+
+.installations-ci:
+  extends: .installations-ci-retry
+  image: $ATOM_CI_JOB_IMAGE
+  cache: []
+  # The line's scripts at the ref this file was included from (read from the caller's include).
+  before_script:
+    - |
+      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/gabrieletassoni/thecore/(.+)/ci/gitlab/installations-ci\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
+      if [ -z "$ref" ]; then echo "No installations-ci include found in ${CI_CONFIG_PATH:-.gitlab-ci.yml}"; exit 1; fi
+      echo "ATOM CI line ref: $ref"
+      rm -rf .atom-ci
+      git init --quiet .atom-ci
+      git -C .atom-ci fetch --quiet --depth 1 https://github.com/gabrieletassoni/thecore.git "$ref"
+      git -C .atom-ci checkout --quiet FETCH_HEAD
+
+installations-ci-listed:
+  extends: .installations-ci-retry
+  image: $ATOM_CI_JOB_IMAGE
+  stage: test
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH
+  script:
+    - |
+      listed='$[[ inputs.installations ]]'
+      dir="$INSTALLER_INSTALLATIONS_DIR"
+      status=0
+      for path in "$dir"/*/; do
+        [ -d "$path" ] || continue
+        i="$(basename "$path")"
+        case "$listed" in *"\"$i\""*) ;; *) echo "ERROR: $dir/$i is not listed in the installations input of installations-ci.yml" >&2; status=1 ;; esac
+      done
+      for i in $(printf '%s' "$listed" | tr -d '[]",'); do
+        [ -d "$dir/$i" ] || { echo "ERROR: Installation $i is listed but has no folder $dir/$i" >&2; status=1; }
+      done
+      [ "$status" -eq 0 ] && echo "Installations: $listed"
+      exit "$status"
+
+.installations-ci-check:
+  extends: .installations-ci-retry
+  stage: test
+  image: $ATOM_CI_DOCKER_CLI_IMAGE
+  script:
+    - !reference [.installations-ci-which, script]
+    - apk add --no-cache $INSTALLER_CHECK_PACKAGES
+    - $INSTALLER_CHECK "$INSTALLATION"
+
+.installations-ci-plan:
+  extends: .installations-ci
+  stage: test
+  script:
+    - !reference [.installations-ci-which, script]
+    - .atom-ci/ci/bin/installation-sbom plan --compose "$INSTALLER_COMPOSE_FILES" --env-files "$INSTALLER_INSTALLATIONS_DIR/$INSTALLATION/deployments/*.env" --out installation
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - installation/
+
+.installations-ci-image-sboms:
+  extends: .installations-ci-retry
+  stage: test
+  image:
+    name: $ATOM_CI_TRIVY_IMAGE
+    entrypoint: [""]
+  cache: []
+  script:
+    # Registry credentials only for the GitLab registry, in a Docker config Trivy reads: never on a
+    # command line, never sent to Docker Hub.
+    - |
+      export DOCKER_CONFIG="$PWD/.installer-ci-docker"
+      mkdir -p "$DOCKER_CONFIG" sbom
+      auth="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
+      printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$auth" > "$DOCKER_CONFIG/config.json"
+      trivy --version
+      count=0
+      while read -r ref file; do
+        [ -n "$ref" ] || continue
+        echo "Image SBOM of $ref"
+        if ! trivy image --quiet --image-src remote --cache-dir .trivycache --format cyclonedx --output "sbom/$file" "$ref"; then
+          echo "ERROR: Trivy could not pull or scan $ref: no Installation SBOM (ADR 0016)." >&2
+          exit 1
+        fi
+        count=$((count + 1))
+      done < installation/generate.txt
+      rm -rf "$DOCKER_CONFIG"
+      # Trivy runs as root; the next job (ATOM_CI_JOB_IMAGE, not root) writes the .sha256 files here.
+      chmod -R a+rwX sbom
+      echo "$count image SBOMs generated"
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - sbom/
+
+.installations-ci-installation-sbom:
+  extends: .installations-ci
+  stage: test
+  script:
+    - !reference [.installations-ci-which, script]
+    - .atom-ci/ci/bin/installation-sbom write --name "$NAME" --version "$VERSION" --out installation
+    # CycloneDX 1.7 schema validation of every file to release (and of the linked published ones):
+    # an invalid SBOM fails the job, so no Release.
+    - export GEM_HOME="$PWD/.installer-ci-gems" GEM_PATH="$PWD/.installer-ci-gems:$(ruby -e 'print Gem.default_path.join(":")' 2>/dev/null)"
+    - gem install --no-document json_schemer -v "${ATOM_CI_JSON_SCHEMER_VERSION:?ci/versions.yml pins it}" >/dev/null
+    - .atom-ci/ci/bin/sbom-validate sbom/*.cdx.json $(find installation/published -name '*.cdx.json' 2>/dev/null)
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - installation/
+      - sbom/
+
+# --- branch pipelines: one chain per Installation ------------------------------------------------
+
+installations-ci-check:
+  extends: [.installations-ci-check, .installations-ci-matrix, .installations-ci-branch-rules]
+  needs: []
+
+installations-ci-plan:
+  extends: [.installations-ci-plan, .installations-ci-matrix, .installations-ci-branch-rules]
+  needs: []
+
+installations-ci-image-sboms:
+  extends: [.installations-ci-image-sboms, .installations-ci-matrix, .installations-ci-branch-rules]
+  needs:
+    - job: installations-ci-plan
+      parallel:
+        matrix:
+          - INSTALLATION: $[[ matrix.INSTALLATION ]]
+
+installations-ci-installation-sbom:
+  extends: [.installations-ci-installation-sbom, .installations-ci-matrix, .installations-ci-branch-rules]
+  needs:
+    - job: installations-ci-plan
+      parallel:
+        matrix:
+          - INSTALLATION: $[[ matrix.INSTALLATION ]]
+    - job: installations-ci-image-sboms
+      parallel:
+        matrix:
+          - INSTALLATION: $[[ matrix.INSTALLATION ]]
+
+# --- tag pipelines: the tag's Installation -------------------------------------------------------
+
+installations-ci-tag-check:
+  extends: [.installations-ci-check, .installations-ci-tag-rules]
+  needs: []
+
+installations-ci-tag-plan:
+  extends: [.installations-ci-plan, .installations-ci-tag-rules]
+  needs: []
+
+installations-ci-tag-image-sboms:
+  extends: [.installations-ci-image-sboms, .installations-ci-tag-rules]
+  needs: [installations-ci-tag-plan]
+
+installations-ci-tag-installation-sbom:
+  extends: [.installations-ci-installation-sbom, .installations-ci-tag-rules]
+  needs: [installations-ci-tag-plan, installations-ci-tag-image-sboms]
+
+installations-ci-release:
+  extends: [.installations-ci, .installations-ci-tag-rules]
+  stage: release
+  needs: [installations-ci-tag-check, installations-ci-tag-installation-sbom]
+  script:
+    - !reference [.installations-ci-which, script]
+    - .atom-ci/ci/bin/gitlab-release store --name "$NAME" --version "$VERSION" --tag "$TAG" --junit-dir none --security-dir none
+    - .atom-ci/ci/bin/gitlab-release release --name "$NAME" --version "$VERSION" --tag "$TAG" --junit-dir none --security-dir none --description "Installation SBOM of Installation $INSTALLATION $VERSION of $CI_PROJECT_NAME and the SBOMs of its images (thecore ADR 0016)."
+
+# --- nightly: the latest Release of each Installation, re-scanned ---------------------------------
+
+installations-ci-nightly-sboms:
+  extends: [.installations-ci, .installations-ci-matrix, .installations-ci-nightly-rules]
+  stage: test
+  needs: []
+  script:
+    - .atom-ci/ci/bin/installation-rescan fetch --name "$CI_PROJECT_NAME" --installation "$INSTALLATION" --out nightly
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - nightly/
+
+installations-ci-nightly-rescan:
+  extends: [.installations-ci-retry, .installations-ci-matrix, .installations-ci-nightly-rules]
+  stage: test
+  needs:
+    - job: installations-ci-nightly-sboms
+      parallel:
+        matrix:
+          - INSTALLATION: $[[ matrix.INSTALLATION ]]
+  image:
+    name: $ATOM_CI_TRIVY_IMAGE
+    entrypoint: [""]
+  cache: []
+  script:
+    # Only the image SBOMs: no registry, no image pull. Trivy downloads its vulnerability DB.
+    - |
+      trivy --version
+      mkdir -p security-reports
+      cp nightly/release.txt security-reports/scanned-release.txt
+      ignorefile="$INSTALLER_INSTALLATIONS_DIR/$INSTALLATION/.trivyignore.yaml"
+      set --
+      if [ -f "$ignorefile" ]; then set -- --ignorefile "$ignorefile" --show-suppressed; fi
+      count=0
+      while read -r file ref; do
+        [ -n "$file" ] || continue
+        echo "Re-scan of $ref"
+        if ! trivy sbom --quiet --scanners vuln --cache-dir .trivycache "$@" --format json \
+            --output "security-reports/trivy-${file%.cdx.json}.json" "nightly/sbom/$file"; then
+          echo "ERROR: Trivy could not re-scan the SBOM of $ref." >&2
+          exit 1
+        fi
+        count=$((count + 1))
+      done < nightly/scan.txt
+      # Trivy runs as root; the verdict job (ATOM_CI_JOB_IMAGE, not root) reads them.
+      chmod -R a+rwX security-reports
+      echo "$count image SBOMs of $INSTALLATION re-scanned (release $(cat nightly/release.txt))"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - security-reports/
+
+installations-ci-nightly-verdict:
+  extends: [.installations-ci, .installations-ci-matrix, .installations-ci-nightly-rules]
+  stage: test
+  needs:
+    - job: installations-ci-nightly-sboms
+      parallel:
+        matrix:
+          - INSTALLATION: $[[ matrix.INSTALLATION ]]
+    - job: installations-ci-nightly-rescan
+      parallel:
+        matrix:
+          - INSTALLATION: $[[ matrix.INSTALLATION ]]
+  script:
+    - .atom-ci/ci/bin/installation-rescan verdict --reports security-reports --scan nightly/scan.txt --ignorefile "$INSTALLER_INSTALLATIONS_DIR/$INSTALLATION/.trivyignore.yaml"

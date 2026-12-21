@@ -242,6 +242,28 @@ class GitlabReleaseTest < Minitest::Test
     assert_match %r{https://gitlab.example/demo/-/releases/1.2.3}, out
   end
 
+  # An Installation of an Installer (Odoo 7571): the SBOM keeps the product name and version, the
+  # package and the Release are the Installation's tag.
+  def test_a_tag_other_than_the_version_names_the_package_and_the_release
+    File.write(File.join(@dir, "sbom/thecore-installer-depetro-2.0.0.cdx.json"), '{"bomFormat":"CycloneDX"}')
+    File.write(File.join(@dir, "sbom/thecore-installer-depetro-2.0.0.cdx.json.sha256"), "abc  x\n")
+    FileUtils.rm(Dir[File.join(@dir, "sbom/demo_atom-*")])
+    base = { "CI_API_V4_URL" => @gitlab.url, "CI_PROJECT_ID" => "42", "CI_JOB_TOKEN" => "job-secret",
+             "CI_COMMIT_SHA" => "deadbeef", "ATOM_CI_GITLAB_TOKEN" => nil, "ATOM_CI_PUBLISH_DRY_RUN" => nil }
+    %w[store release].each do |command|
+      out, status = Open3.capture2e(base, SCRIPT, command, "--name", "thecore-installer-depetro", "--version", "2.0.0",
+                                    "--tag", "depetro-v2.0.0", "--junit-dir", "none", "--security-dir", "none", chdir: @dir)
+      assert status.success?, out
+    end
+
+    assert_equal %w[sbom/depetro-v2.0.0/thecore-installer-depetro-2.0.0.cdx.json
+                    sbom/depetro-v2.0.0/thecore-installer-depetro-2.0.0.cdx.json.sha256], @gitlab.packages.keys.sort
+    release = @gitlab.releases.fetch("depetro-v2.0.0")
+    assert_equal "depetro-v2.0.0", release["name"]
+    assert_equal "#{@gitlab.url}/projects/42/packages/generic/sbom/depetro-v2.0.0/thecore-installer-depetro-2.0.0.cdx.json",
+                 release.dig("assets", "links").find { |l| l["name"].end_with?(".cdx.json") }["url"]
+  end
+
   def test_release_rerun_adds_only_missing_links
     FileUtils.rm_rf(File.join(@dir, "tmp/junit"))
     run_script("release")

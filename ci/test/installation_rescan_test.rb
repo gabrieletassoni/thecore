@@ -31,9 +31,9 @@ class InstallationRescanTest < Minitest::Test
       @asked = []
     end
 
-    def latest_release(project_id)
+    def latest_release(project_id, prefix: nil)
       @asked << "releases #{project_id}"
-      @releases.first
+      @releases.find { |r| prefix.nil? || r["tag_name"].start_with?(prefix) }
     end
 
     def package_url(project_id, package, version, file)
@@ -94,6 +94,42 @@ class InstallationRescanTest < Minitest::Test
     assert_equal released_files["#{OWN}/mywarehouse-depetro-1.0.0.cdx.json"],
                  File.read(File.join(@dir, "mywarehouse-depetro-1.0.0.cdx.json"))
     assert_equal "1.0.0\n", File.read(File.join(@dir, "release.txt"))
+  end
+
+  # An Installer with several Installations (Odoo 7571): each Installation's nightly re-scans the
+  # latest release tagged <installation>-v<version>, whose Installation SBOM is
+  # <installer>-<installation>-<version>.cdx.json in the package of the tag.
+  def test_an_installation_re_scans_its_own_latest_release
+    tag = "depetro-v2.0.0-rc.1"
+    own = "#{API}/projects/206/packages/generic/sbom/#{tag}"
+    files = released_files.to_h do |url, body|
+      url = url.sub(OWN, own).sub("mywarehouse-depetro-1.0.0", "thecore-installer-depetro-2.0.0-rc.1")
+      [url, body.sub("mywarehouse-depetro-1.0.0", "thecore-installer-depetro-2.0.0-rc.1").sub(OWN, own)]
+    end
+    installation = files["#{own}/thecore-installer-depetro-2.0.0-rc.1.cdx.json"]
+    files["#{own}/thecore-installer-depetro-2.0.0-rc.1.cdx.json.sha256"] = "#{Digest::SHA256.hexdigest(installation)}  x\n"
+    releases = [{ "tag_name" => "coprob-v2.1.0" }, { "tag_name" => tag }, { "tag_name" => "depetro-v1.9.0" },
+                { "tag_name" => "1.0.0" }]
+    gitlab = FakeGitlab.new(releases: releases, files: files)
+
+    release = InstallationRescan::Fetch.new(gitlab: gitlab, project_id: "206", name: "thecore-installer",
+                                            installation: "depetro", out_dir: @dir).run
+
+    assert_equal tag, release.tag
+    assert_equal "#{tag}\n", File.read(File.join(@dir, "release.txt"))
+    assert_equal installation, File.read(File.join(@dir, "thecore-installer-depetro-2.0.0-rc.1.cdx.json"))
+    assert_equal ["image-redis-7.4-bookworm.cdx.json #{REDIS}", "image-backend-3.9.5.cdx.json #{BACKEND}"],
+                 File.readlines(File.join(@dir, "scan.txt"), chomp: true)
+  end
+
+  def test_an_installation_without_a_release_of_its_own_fails_its_nightly
+    gitlab = FakeGitlab.new(releases: [{ "tag_name" => "coprob-v2.0.0" }, { "tag_name" => "1.0.0" }], files: {})
+
+    error = assert_raises(InstallationRescan::Failure) do
+      InstallationRescan::Fetch.new(gitlab: gitlab, project_id: "206", name: "thecore-installer",
+                                    installation: "depetro", out_dir: @dir).run
+    end
+    assert_match(/depetro has no release yet: tag depetro-v/, error.message)
   end
 
   def test_an_installer_without_a_release_fails_the_nightly

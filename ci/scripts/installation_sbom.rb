@@ -14,7 +14,7 @@
 #       --registry) and whose host project published its image SBOM (package `sbom`, version <tag>,
 #       file image-<repo>-<tag>.cdx.json, thecore_devcontainer scripts/image-sbom.sh) is downloaded
 #       into DIR/published/. Every other image is listed in DIR/generate.txt ("<ref> <file>" lines)
-#       for Trivy to write sbom/<file>. Fails (exit 1) on an image without an exact tag: `latest`,
+#       for Trivy to write sbom/<file>. Fails (exit 1) on an image without an exact tag: `latest` without a digest,
 #       no tag at all, or a variable left unset.
 #   ruby installation_sbom.rb write --name NAME --version VERSION [--out DIR] [--sbom-dir DIR]
 #       Writes sbom/<NAME>-<VERSION>.cdx.json and a .sha256 next to it and to every generated image
@@ -101,7 +101,7 @@ module InstallationSbom
     end
 
     def generated_sbom(image)
-      suffix = image.tag || image.digest.sub(":", "-")[0, 19]
+      suffix = image.tag && image.tag != "latest" ? image.tag : image.digest.sub(":", "-")[0, 19]
       { "source" => "generated", "path" => "sbom/image-#{image.path.tr('/', '-')}-#{suffix}.cdx.json" }
     end
 
@@ -253,7 +253,7 @@ module InstallationSbom
   end
 
   # An image reference: [registry/]path[:tag][@sha256:digest]. Exact means a tag other than
-  # `latest`, or a digest alone (pinned more tightly than any tag).
+  # `latest`, or a digest (pinned more tightly than any tag), `latest` included next to it.
   ImageRef = Struct.new(:ref, :registry, :path, :tag, :digest, keyword_init: true) do
     def self.parse(ref)
       name, digest = ref.split("@", 2)
@@ -264,7 +264,7 @@ module InstallationSbom
       first, rest = name.split("/", 2)
       registry = rest && (first.include?(".") || first.include?(":") || first == "localhost") ? first : nil
       path = registry ? rest : name
-      raise Failure, "#{ref}: `latest` is not an exact tag; pin a version" if tag == "latest"
+      raise Failure, "#{ref}: `latest` is not an exact tag; pin a version (or a digest)" if tag == "latest" && digest.nil?
       raise Failure, "#{ref}: no tag; pin a version (or a digest)" if tag.nil? && digest.nil?
 
       new(ref: ref, registry: registry, path: path, tag: tag, digest: digest)

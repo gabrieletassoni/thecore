@@ -27,3 +27,7 @@ variables:
   # CycloneDX schema validator of the installer CI (ci/bin/sbom-validate, ADR 0016): exact version,
   # installed by the job; the schemas themselves are vendored in ci/schemas/cyclonedx-1.7.
   ATOM_CI_JSON_SCHEMER_VERSION: "2.5.0"
+  # Docker CLI of the Installations CI's check job (ci/gitlab/installations-ci.yml, Odoo 7571): the
+  # Installer's bin/check-config runs `docker compose config`, which needs no daemon. Exact version
+  # and the digest of its multi-arch index.
+  ATOM_CI_DOCKER_CLI_IMAGE: "docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"

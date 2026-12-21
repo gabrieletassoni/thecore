@@ -72,14 +72,24 @@ class InstallationSbomTest < Minitest::Test
   end
 
   def test_an_image_without_an_exact_tag_fails_the_plan
-    { "redis:latest" => /latest/, "redis" => /no tag/, "registry.example.com:5050/spot/app" => /no tag/,
-      "redis:latest@sha256:#{'a' * 64}" => /latest/ }.each do |image, message|
+    { "redis:latest" => /latest/, "redis" => /no tag/, "registry.example.com:5050/spot/app" => /no tag/ }.each do |image, message|
       error = assert_raises(InstallationSbom::Failure, image) do
         plan(env_files: [File.join(FIXTURES, "sites/north.env")], compose: write_compose([image]))
       end
       assert_match message, error.message
       assert_includes error.message, image
     end
+  end
+
+  # An image published only as `latest` (marcnuri/port-forward) is exact once its digest is next to
+  # the tag: the digest fixes what runs (Odoo 7571).
+  def test_latest_next_to_a_digest_is_exact
+    image = "marcnuri/port-forward:latest@sha256:#{'a' * 64}"
+
+    images = plan(env_files: [File.join(FIXTURES, "sites/north.env")], compose: write_compose([image])).images
+
+    assert_equal [image], images.map(&:ref)
+    assert_equal "generated", images.first.sbom["source"]
   end
 
   def published_backend
