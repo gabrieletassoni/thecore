@@ -27,7 +27,8 @@ spec:
 #
 # Branch pipelines, one chain per Installation (parallel:matrix, each job needing only its own
 # Installation's jobs), plus installations-ci-listed:
-#   installations-ci-listed            the input lists exactly the folders under INSTALLER_INSTALLATIONS_DIR
+#   installations-ci-listed            the input lists exactly the folders under INSTALLER_INSTALLATIONS_DIR,
+#                                      and no .trivyignore.yaml at the root (each Installation has its own)
 #   installations-ci-check             $INSTALLER_CHECK <installation> in ATOM_CI_DOCKER_CLI_IMAGE, blocking
 #   installations-ci-plan              the images of every service for every Deployment of the Installation;
 #                                      fails on an image without an exact tag (ci/bin/installation-sbom plan)
@@ -153,6 +154,11 @@ installations-ci-listed:
       for i in $(printf '%s' "$listed" | tr -d '[]",'); do
         [ -d "$dir/$i" ] || { echo "ERROR: Installation $i is listed but has no folder $dir/$i" >&2; status=1; }
       done
+      # The nightly reads each Installation's own ignore file: one at the root would accept nothing.
+      if [ -f "${INSTALLER_TRIVYIGNORE:-.trivyignore.yaml}" ]; then
+        echo "ERROR: ${INSTALLER_TRIVYIGNORE:-.trivyignore.yaml} is not read by installations-ci.yml: move its entries to $dir/<installation>/.trivyignore.yaml" >&2
+        status=1
+      fi
       [ "$status" -eq 0 ] && echo "Installations: $listed"
       exit "$status"
 

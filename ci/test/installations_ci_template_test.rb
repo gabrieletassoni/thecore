@@ -203,6 +203,14 @@ class InstallationsCiTemplateTest < Minitest::Test
     assert_match(/stark.*no folder/, out)
   end
 
+  # The nightly reads installations/<i>/.trivyignore.yaml: one at the root would be silently ignored.
+  def test_an_ignore_file_at_the_root_fails_the_list
+    out, status = run_script("installations-ci-listed", {}) { |dir| File.write(File.join(dir, ".trivyignore.yaml"), "x") }
+
+    refute status.success?, out
+    assert_match(%r{\.trivyignore\.yaml.*installations/<installation>/}, out)
+  end
+
   def test_the_nightly_fetches_the_latest_release_of_its_installation
     out, status = run_script("installations-ci-nightly-sboms", "INSTALLATION" => "initech")
 
