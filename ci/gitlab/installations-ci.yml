@@ -20,10 +20,18 @@ spec:
 #     INSTALLER_INSTALLATIONS_DIR: installations
 #     INSTALLER_CHECK: bin/check-config            # run as `$INSTALLER_CHECK <installation>`, blocking
 #     INSTALLER_CHECK_PACKAGES: bash jq coreutils findutils grep sed git tar   # apk packages it needs
+#     INSTALLER_JUNIT_DIR: junit                   # where the Installer's tests write their JUnit
 #
 # An Installation is released by a tag <installation>-v<X.Y.Z>[-<pre>] (2.0.0 onwards in the Thecore
 # Installer): its Installation SBOM is <project>-<installation>-<X.Y.Z>.cdx.json, stored with the image
-# SBOMs in the Generic package `sbom` <tag> (kept forever) and linked from the GitLab Release <tag>.
+# SBOMs in the Generic package `sbom` <tag> (kept forever) and linked from the GitLab Release <tag>,
+# with three reports, each with its .sha256 (private ticket 7589), stored as <project>-<installation>-<X.Y.Z>-<file>:
+# the Trivy scan of every image (trivy-<image SBOM>.json) and the output of $INSTALLER_CHECK
+# (check-config.txt) in the package `security-reports` <tag>, the Installer's tests as JUnit
+# ($INSTALLER_JUNIT_DIR/*.xml, written by a job of the Installer that the release needs) in the
+# package `test-reports` <tag>. The release fails without any of the three. The Nightly watcher's
+# finding register does not read the Trivy reports of an Installation's Release: its rows follow
+# the nightly (ADR 0019), so the Patch time is the same with or without them.
 #
 # Branch pipelines, one chain per Installation (parallel:matrix, each job needing only its own
 # Installation's jobs), plus installations-ci-listed:
@@ -37,7 +45,12 @@ spec:
 #                                      validated against CycloneDX 1.7 (artifact, 30 days)
 # Tag pipelines, the tag's Installation only (no matrix: a rule cannot match a tag against a matrix
 # variable): installations-ci-listed, installations-ci-tag-{check,plan,image-sboms,installation-sbom}
-# as above, then installations-ci-release (ci/bin/gitlab-release --tag). A tag that is not
+# as above (the check keeps its output, security-reports/check-config.txt), then
+#   installations-ci-tag-scan          `trivy sbom --scanners vuln` of every image SBOM of the release
+#                                      (generated and published) into security-reports/, with the
+#                                      Installation's .trivyignore.yaml like the nightly; a finding never
+#                                      blocks, an image Trivy cannot scan does
+# and installations-ci-release (ci/bin/gitlab-release --tag --report-checksums). A tag that is not
 # <listed installation>-v<X.Y.Z> fails the tag's check and plan, so nothing is scanned or released.
 #
 # Nightly schedule only (the Nightly watcher creates it, ADR 0018), one chain per Installation:
@@ -62,6 +75,7 @@ variables:
   INSTALLER_INSTALLATIONS_DIR: installations
   INSTALLER_CHECK: bin/check-config
   INSTALLER_CHECK_PACKAGES: bash jq coreutils findutils grep sed git tar
+  INSTALLER_JUNIT_DIR: junit
 
 .installations-ci-retry:
   retry:
@@ -170,7 +184,17 @@ installations-ci-listed:
   script:
     - !reference [.installations-ci-which, script]
     - apk add --no-cache $INSTALLER_CHECK_PACKAGES
-    - $INSTALLER_CHECK "$INSTALLATION"
+    # The output is a report of the Installation's Release (private ticket 7589), shown in the log as well.
+    - |
+      mkdir -p security-reports
+      status=0
+      $INSTALLER_CHECK "$INSTALLATION" > security-reports/check-config.txt 2>&1 || status=$?
+      cat security-reports/check-config.txt
+      exit "$status"
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - security-reports/
 
 .installations-ci-plan:
   extends: .installations-ci
@@ -283,16 +307,64 @@ installations-ci-tag-installation-sbom:
   extends: [.installations-ci-installation-sbom, .installations-ci-tag-rules]
   needs: [installations-ci-tag-plan, installations-ci-tag-image-sboms]
 
+installations-ci-tag-scan:
+  extends: [.installations-ci-retry, .installations-ci-tag-rules]
+  stage: test
+  needs: [installations-ci-tag-installation-sbom]
+  image:
+    name: $ATOM_CI_TRIVY_IMAGE
+    entrypoint: [""]
+  cache: []
+  script:
+    - !reference [.installations-ci-which, script]
+    # The SBOMs only: no registry, no image pull. Trivy downloads its vulnerability DB.
+    - |
+      trivy --version
+      mkdir -p security-reports
+      ignorefile="$INSTALLER_INSTALLATIONS_DIR/$INSTALLATION/.trivyignore.yaml"
+      set --
+      if [ -f "$ignorefile" ]; then set -- --ignorefile "$ignorefile" --show-suppressed; fi
+      count=0
+      for sbom in sbom/*.cdx.json installation/published/*.cdx.json; do
+        [ -f "$sbom" ] || continue
+        file="$(basename "$sbom")"
+        [ "$file" = "$NAME-$VERSION.cdx.json" ] && continue   # the Installation SBOM: links, no packages
+        echo "Scan of $file"
+        if ! trivy sbom --quiet --scanners vuln --cache-dir .trivycache "$@" --format json \
+            --output "security-reports/trivy-${file%.cdx.json}.json" "$sbom"; then
+          echo "ERROR: Trivy could not scan $sbom: no Release without the scan of every image (private ticket 7589)." >&2
+          exit 1
+        fi
+        count=$((count + 1))
+      done
+      # Trivy runs as root; the release job (ATOM_CI_JOB_IMAGE, not root) reads them.
+      chmod -R a+rwX security-reports
+      echo "$count image SBOMs of $INSTALLATION scanned"
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - security-reports/
+
 installations-ci-release:
   extends: [.installations-ci, .installations-ci-tag-rules]
   stage: release
-  # Nothing is released past a red check. A caller adds its own tests by overriding `needs` with
-  # these three plus its jobs (the Thecore Installer: installer-tests).
-  needs: [installations-ci-listed, installations-ci-tag-check, installations-ci-tag-installation-sbom]
+  # Nothing is released past a red check, nor without its reports. A caller adds its own tests by
+  # overriding `needs` with these four plus its jobs (the Thecore Installer: installer-tests, which
+  # writes the JUnit report into $INSTALLER_JUNIT_DIR).
+  needs: [installations-ci-listed, installations-ci-tag-check, installations-ci-tag-installation-sbom, installations-ci-tag-scan]
   script:
     - !reference [.installations-ci-which, script]
-    - .atom-ci/ci/bin/gitlab-release store --name "$NAME" --version "$VERSION" --tag "$TAG" --junit-dir none --security-dir none
-    - .atom-ci/ci/bin/gitlab-release release --name "$NAME" --version "$VERSION" --tag "$TAG" --junit-dir none --security-dir none --description "Installation SBOM of Installation $INSTALLATION $VERSION of $CI_PROJECT_NAME and the SBOMs of its images (thecore ADR 0016)."
+    - |
+      missing=""
+      [ -s security-reports/check-config.txt ] || missing="$missing; no security-reports/check-config.txt (the output of $INSTALLER_CHECK: installations-ci-tag-check in needs)"
+      ls security-reports/trivy-*.json >/dev/null 2>&1 || missing="$missing; no Trivy report security-reports/trivy-*.json (installations-ci-tag-scan in needs)"
+      ls "$INSTALLER_JUNIT_DIR"/*.xml >/dev/null 2>&1 || missing="$missing; no JUnit report $INSTALLER_JUNIT_DIR/*.xml (the Installer's tests job in needs)"
+      if [ -n "$missing" ]; then
+        echo "ERROR: an Installation's Release carries its three reports (private ticket 7589)${missing}" >&2
+        exit 1
+      fi
+    - .atom-ci/ci/bin/gitlab-release store --name "$NAME" --version "$VERSION" --tag "$TAG" --junit-dir "$INSTALLER_JUNIT_DIR" --security-dir security-reports --report-checksums
+    - .atom-ci/ci/bin/gitlab-release release --name "$NAME" --version "$VERSION" --tag "$TAG" --junit-dir "$INSTALLER_JUNIT_DIR" --security-dir security-reports --report-checksums --description "Installation SBOM of Installation $INSTALLATION $VERSION of $CI_PROJECT_NAME, the SBOMs of its images and its reports (Trivy scan of the images, $INSTALLER_CHECK output, the Installer's tests as JUnit), thecore ADR 0016."
 
 # --- nightly: the latest Release of each Installation, re-scanned ---------------------------------
 
