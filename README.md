@@ -372,6 +372,7 @@ include:
 #   INSTALLER_INSTALLATIONS_DIR: installations
 #   INSTALLER_CHECK: bin/check-config              run as `$INSTALLER_CHECK <installation>`
 #   INSTALLER_CHECK_PACKAGES: bash jq coreutils findutils grep sed git tar
+#   INSTALLER_JUNIT_DIR: junit                     where the Installer's tests write their JUnit
 ```
 
 **Branch pipelines**: `installations-ci-listed` fails when the input and the folders under
@@ -391,13 +392,24 @@ Installation (`parallel:matrix`; each job needs only its own Installation's jobs
 `<installation>-v<X.Y.Z>` (a pre-release suffix such as `-rc.1` is allowed; the Thecore Installer
 starts at 2.0.0). The tag pipeline runs one chain without a matrix, for the tag's Installation only
 (a GitLab rule cannot match a tag against a matrix variable, so the jobs read the Installation from
-the tag): `installations-ci-listed`, `installations-ci-tag-check`, `-tag-plan`, `-tag-image-sboms`,
-`-tag-installation-sbom`, then `installations-ci-release` (`ci/bin/gitlab-release --tag`), which
-needs the list, the check and the Installation SBOM green (a caller with its own tests overrides
-its `needs` with these three plus its jobs). The
-Installation SBOM is `<project>-<i>-<X.Y.Z>.cdx.json` (component `<project>-<i>`, version `X.Y.Z`),
-stored with the generated image SBOMs and their `.sha256` in the Generic package `sbom` `<tag>`,
-and the GitLab Release `<tag>` links them. A tag that is not `<listed installation>-v<X.Y.Z>` (an
+the tag): `installations-ci-listed`, `installations-ci-tag-check` (its output kept as
+`security-reports/check-config.txt`), `-tag-plan`, `-tag-image-sboms`, `-tag-installation-sbom`,
+`-tag-scan` (`trivy sbom --scanners vuln` of every image SBOM of the release, generated or
+published, into `security-reports/trivy-<image SBOM>.json`, with `installations/<i>/.trivyignore.yaml`
+like the nightly; findings never block, an image Trivy cannot scan does), then
+`installations-ci-release` (`ci/bin/gitlab-release --tag --report-checksums`), which needs the list,
+the check, the Installation SBOM and the scan green (a caller with its own tests overrides its
+`needs` with these four plus its jobs). The Installation SBOM is `<project>-<i>-<X.Y.Z>.cdx.json`
+(component `<project>-<i>`, version `X.Y.Z`), stored with the generated image SBOMs and their
+`.sha256` in the Generic package `sbom` `<tag>`, and the GitLab Release `<tag>` links them together
+with the **three reports of the Release** (Odoo 7589), each stored as `<project>-<i>-<X.Y.Z>-<file>`
+next to its own `.sha256` (which names it as stored): the Trivy scans and `check-config.txt` in the
+package `security-reports` `<tag>`, the Installer's tests as JUnit (`$INSTALLER_JUNIT_DIR/*.xml`,
+written by the caller's test job) in `test-reports` `<tag>`. The release fails, naming what is
+missing, without any of the three. Releases published before (e.g. `depetro-v2.0.0-rc.1`,
+`coprob-v2.0.0-rc.1`) stay without reports. The finding register does not read an Installation
+Release's Trivy reports: an Installation's rows start and close only by its nightly (ADR 0019,
+`settle_installer`), so the Patch time is the same with or without them. A tag that is not `<listed installation>-v<X.Y.Z>` (an
 old `1.0.0`-style tag included) fails the tag's check and plan, so nothing is scanned or released.
 
 **Nightly** (the schedule on the default branch, ADR 0018): one chain per Installation,

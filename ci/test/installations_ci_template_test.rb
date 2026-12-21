@@ -115,10 +115,11 @@ class InstallationsCiTemplateTest < Minitest::Test
 
   def test_a_tag_runs_one_chain_without_matrix_and_releases
     assert_equal %w[installations-ci-listed installations-ci-release installations-ci-tag-check
-                    installations-ci-tag-image-sboms installations-ci-tag-installation-sbom installations-ci-tag-plan],
+                    installations-ci-tag-image-sboms installations-ci-tag-installation-sbom installations-ci-tag-plan
+                    installations-ci-tag-scan],
                  pipeline_jobs(TAG)
-    assert_equal %w[installations-ci-listed installations-ci-tag-check installations-ci-tag-installation-sbom],
-                 needs("installations-ci-release").sort, "nothing is released past a red check"
+    assert_equal %w[installations-ci-listed installations-ci-tag-check installations-ci-tag-installation-sbom installations-ci-tag-scan],
+                 needs("installations-ci-release").sort, "nothing is released past a red check, nor without its reports"
   end
 
   def test_the_nightly_re_scans_each_installation_and_nothing_else
@@ -140,7 +141,9 @@ class InstallationsCiTemplateTest < Minitest::Test
   end
 
   # Runs a job's script in a scratch folder: ci/bin is replaced by stubs printing their arguments.
-  def run_script(name, vars)
+  # `after` gets the folder once the script ran (its files are gone with it afterwards).
+  def run_script(name, vars = {}, after: nil, **more)
+    vars = vars.merge(more)
     Dir.mktmpdir do |dir|
       bin = File.join(dir, ".atom-ci/ci/bin")
       FileUtils.mkdir_p(bin)
@@ -156,7 +159,7 @@ class InstallationsCiTemplateTest < Minitest::Test
                                          "ATOM_CI_JSON_SCHEMER_VERSION" => "2.5.0",
                                          "PATH" => "#{dir}:#{ENV.fetch('PATH')}").merge(vars)
       yield dir if block_given?
-      Open3.capture2e(env, "sh", "-e", "-c", script(name), chdir: dir)
+      Open3.capture2e(env, "sh", "-e", "-c", script(name), chdir: dir).tap { after&.call(dir) }
     end
   end
 
@@ -169,9 +172,102 @@ class InstallationsCiTemplateTest < Minitest::Test
     assert status.success?, out
     assert_includes out, "installation-sbom<write --name thecore-installer-depetro --version 2.0.0-rc.1 --tag depetro-v2.0.0-rc.1 --out installation>",
                     "the image SBOMs are linked from the package of the tag"
-    out, status = run_script("installations-ci-release", "CI_COMMIT_TAG" => "depetro-v2.0.0-rc.1")
+    out, status = run_script("installations-ci-release", "CI_COMMIT_TAG" => "depetro-v2.0.0-rc.1") { |dir| write_reports(dir) }
     assert status.success?, out
     assert_includes out, "--name thecore-installer-depetro --version 2.0.0-rc.1 --tag depetro-v2.0.0-rc.1"
+  end
+
+  # --- the reports of an Installation's Release (Odoo 7589) ------------------------------------
+
+  # What the tag's jobs leave for the release: the check's output, the Trivy scans, the Installer's JUnit.
+  def write_reports(dir, skip: nil)
+    FileUtils.mkdir_p(File.join(dir, "security-reports"))
+    FileUtils.mkdir_p(File.join(dir, "junit"))
+    File.write(File.join(dir, "security-reports/check-config.txt"), "OK\n") unless skip == :check
+    File.write(File.join(dir, "security-reports/trivy-image-postgres-18.json"), "{}") unless skip == :trivy
+    File.write(File.join(dir, "junit/check-config.xml"), "<testsuite/>") unless skip == :junit
+  end
+
+  def test_the_release_stores_and_links_the_three_reports_with_their_sha256
+    out, status = run_script("installations-ci-release", "CI_COMMIT_TAG" => "depetro-v2.0.0") { |dir| write_reports(dir) }
+
+    assert status.success?, out
+    %w[store release].each do |command|
+      line = out.lines.find { |l| l.start_with?("gitlab-release<#{command} ") }
+      assert line, out
+      assert_includes line, "--junit-dir junit --security-dir security-reports --report-checksums"
+    end
+  end
+
+  def test_the_release_refuses_to_go_without_any_of_its_reports
+    { check: /check-config\.txt/, trivy: /Trivy/, junit: /JUnit/ }.each do |missing, message|
+      out, status = run_script("installations-ci-release", "CI_COMMIT_TAG" => "depetro-v2.0.0") { |dir| write_reports(dir, skip: missing) }
+
+      refute status.success?, "#{missing}: #{out}"
+      assert_match message, out
+      refute_includes out, "gitlab-release<"
+    end
+  end
+
+  def check(tag, kept = nil)
+    run_script("installations-ci-tag-check", { "CI_COMMIT_TAG" => tag, "INSTALLER_CHECK" => "./check-stub", "INSTALLER_CHECK_PACKAGES" => "x" },
+               after: ->(dir) { kept&.replace(File.read(File.join(dir, "security-reports/check-config.txt"))) }) do |dir|
+      stub(dir, "apk", "exit 0")
+      stub(dir, "check-stub", 'echo "AVVISO: checked $1"; [ "$1" = depetro ]')
+    end
+  end
+
+  def test_the_check_keeps_its_output_as_a_report_and_its_exit_status
+    kept = +""
+    out, status = check("depetro-v2.0.0", kept)
+
+    assert status.success?, out
+    assert_equal "AVVISO: checked depetro\n", kept
+    assert_includes out, "AVVISO: checked depetro", "the output still shows in the job log"
+    assert_includes job("installations-ci-tag-check").dig("artifacts", "paths"), "security-reports/"
+
+    out, status = check("coprob-v2.0.0")
+    refute status.success?, out
+    assert_includes out, "AVVISO: checked coprob"
+  end
+
+  def stub(dir, name, body)
+    File.write(File.join(dir, name), "#!/bin/sh\n#{body}\n")
+    File.chmod(0o755, File.join(dir, name))
+  end
+
+  # Every image of the release is scanned from its SBOM, the generated and the published ones, not
+  # the Installation SBOM itself, with the Installation's ignore file like the nightly.
+  def test_the_scan_writes_a_trivy_report_per_image_sbom
+    reports = []
+    out, status = run_script("installations-ci-tag-scan", { "CI_COMMIT_TAG" => "depetro-v2.0.0" },
+                             after: ->(dir) { reports.concat(Dir.children(File.join(dir, "security-reports")).sort) }) do |dir|
+      stub(dir, "trivy", 'echo "trivy $*"; out=""; while [ $# -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done; [ -z "$out" ] || echo "{}" > "$out"')
+      FileUtils.mkdir_p(File.join(dir, "sbom"))
+      FileUtils.mkdir_p(File.join(dir, "installation/published"))
+      %w[thecore-installer-depetro-2.0.0.cdx.json image-postgres-18.cdx.json].each { |f| File.write(File.join(dir, "sbom", f), "{}") }
+      File.write(File.join(dir, "installation/published/image-backend-3.9.5.cdx.json"), "{}")
+      File.write(File.join(dir, "installations/depetro/.trivyignore.yaml"), "vulnerabilities: []\n")
+    end
+    assert status.success?, out
+    assert_match(%r{trivy sbom .*--ignorefile installations/depetro/\.trivyignore\.yaml --show-suppressed .*--format json --output security-reports/trivy-image-postgres-18\.json sbom/image-postgres-18\.cdx\.json}, out)
+    assert_match(%r{--output security-reports/trivy-image-backend-3\.9\.5\.json installation/published/image-backend-3\.9\.5\.cdx\.json}, out)
+    refute_match(/trivy-thecore-installer-depetro/, out, "the Installation SBOM is not an image")
+    assert_equal %w[trivy-image-backend-3.9.5.json trivy-image-postgres-18.json], reports
+    scan = job("installations-ci-tag-scan")
+    assert_equal "$ATOM_CI_TRIVY_IMAGE", scan.dig("image", "name")
+    assert_equal ["security-reports/"], scan.dig("artifacts", "paths")
+    assert_equal ["installations-ci-tag-installation-sbom"], needs("installations-ci-tag-scan")
+  end
+
+  def test_a_scan_that_fails_stops_the_release
+    out, status = run_script("installations-ci-tag-scan", "CI_COMMIT_TAG" => "depetro-v2.0.0") do |dir|
+      stub(dir, "trivy", 'case "$*" in *--output*) exit 1;; esac')
+      FileUtils.mkdir_p(File.join(dir, "sbom"))
+      File.write(File.join(dir, "sbom/image-postgres-18.cdx.json"), "{}")
+    end
+    refute status.success?, out
+    assert_match(/Trivy could not scan/, out)
   end
 
   def test_a_branch_writes_a_dry_run_of_its_matrix_installation
