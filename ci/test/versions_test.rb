@@ -26,4 +26,10 @@ class VersionsTest < Minitest::Test
     assert_match(/\Aaquasec\/trivy:#{Regexp.escape(v["ATOM_CI_TRIVY_VERSION"].to_s)}@sha256:\h{64}\z/,
                  v["ATOM_CI_TRIVY_IMAGE"].to_s)
   end
+
+  # The image of installations-ci-check (private ticket 7571): the Docker CLI alone runs `docker compose
+  # config`, pinned like Trivy by an exact version and the digest of its index.
+  def test_docker_cli_image_is_pinned_by_digest_with_an_exact_cli_tag
+    assert_match(/\Adocker:\d+\.\d+\.\d+-cli@sha256:\h{64}\z/, versions["ATOM_CI_DOCKER_CLI_IMAGE"].to_s)
+  end
 end

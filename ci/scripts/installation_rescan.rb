@@ -3,11 +3,14 @@
 # Nightly re-scan of an installer's latest Installation SBOM (ADR 0016 "Nightly re-scan of stored
 # SBOMs", private ticket 7554). Used by the nightly jobs of ci/gitlab/installer-ci.yml around the pinned Trivy:
 #
-#   ruby installation_rescan.rb fetch --name NAME [--out DIR]
+#   ruby installation_rescan.rb fetch --name NAME [--installation INSTALLATION] [--out DIR]
 #       Finds the installer's latest GitLab Release, downloads its Installation SBOM from the Generic
 #       package `sbom` <tag> (checked against its .sha256) and every image SBOM it links (checked
 #       against the SHA-256 of the link), into DIR/sbom/. Writes DIR/scan.txt ("<file> <image>"
 #       lines, for Trivy), DIR/release.txt (the tag) and a copy of the Installation SBOM.
+#       With --installation (an Installer with several Installations, ci/gitlab/installations-ci.yml):
+#       the latest Release tagged <INSTALLATION>-v<version>, whose Installation SBOM is
+#       <NAME>-<INSTALLATION>-<version>.cdx.json.
 #   ruby installation_rescan.rb verdict --reports DIR [--scan FILE] [--ignorefile FILE]
 #       Reads the Trivy JSON reports in DIR (the nightly's Security reports) and exits 1 when one
 #       has a HIGH or CRITICAL finding with a fixed version (the gate of thecore_devcontainer's
@@ -34,18 +37,23 @@ module InstallationRescan
 
   # The latest release's SBOMs, ready for `trivy sbom`.
   class Fetch
-    def initialize(gitlab:, project_id:, name:, out_dir:)
+    def initialize(gitlab:, project_id:, name:, out_dir:, installation: nil)
       @gitlab = gitlab
       @project_id = project_id
       @name = name
+      @installation = installation
       @out_dir = out_dir
     end
 
     def run
-      tag = @gitlab.latest_release(@project_id)&.fetch("tag_name", nil)
-      raise Failure, "#{@name} has no release yet: tag one, the nightly re-scans the latest release's Installation SBOM" unless tag
+      prefix = @installation && "#{@installation}-v"
+      tag = @gitlab.latest_release(@project_id, prefix: prefix)&.fetch("tag_name", nil)
+      unless tag
+        raise Failure, "#{@installation} has no release yet: tag #{prefix}<version>, the nightly re-scans its latest release" if prefix
+        raise Failure, "#{@name} has no release yet: tag one, the nightly re-scans the latest release's Installation SBOM"
+      end
 
-      file = "#{@name}-#{tag}.cdx.json"
+      file = prefix ? "#{@name}-#{@installation}-#{tag.delete_prefix(prefix)}.cdx.json" : "#{@name}-#{tag}.cdx.json"
       installation = installation_sbom(tag, file)
       FileUtils.mkdir_p(File.join(@out_dir, "sbom"))
       File.write(File.join(@out_dir, file), installation)
@@ -147,9 +155,14 @@ module InstallationRescan
       @headers = token.empty? ? { "JOB-TOKEN" => env.fetch("CI_JOB_TOKEN", "") } : { "PRIVATE-TOKEN" => token }
     end
 
-    def latest_release(project_id)
-      body = get("#{@api}/projects/#{project_id}/releases?order_by=released_at&sort=desc&per_page=1")
-      body && JSON.parse(body).first
+    # The newest Release, or with a prefix the newest whose tag starts with it.
+    def latest_release(project_id, prefix: nil)
+      (1..).each do |page|
+        body = get("#{@api}/projects/#{project_id}/releases?order_by=released_at&sort=desc&per_page=#{prefix ? 100 : 1}&page=#{page}")
+        releases = body ? JSON.parse(body) : []
+        found = releases.find { |r| prefix.nil? || r["tag_name"].to_s.start_with?(prefix) }
+        return found if found || prefix.nil? || releases.size < 100
+      end
     end
 
     def package_url(project_id, package, version, file)
@@ -172,7 +185,7 @@ module InstallationRescan
 
   module Cli
     USAGE = <<~TEXT
-      Usage: ruby installation_rescan.rb fetch   --name NAME [--out DIR]
+      Usage: ruby installation_rescan.rb fetch   --name NAME [--installation INSTALLATION] [--out DIR]
              ruby installation_rescan.rb verdict --reports DIR [--scan FILE] [--ignorefile FILE]
     TEXT
 
@@ -181,6 +194,7 @@ module InstallationRescan
       options = { out: "nightly" }
       OptionParser.new do |o|
         o.on("--name NAME") { |v| options[:name] = v }
+        o.on("--installation INSTALLATION") { |v| options[:installation] = v }
         o.on("--out DIR") { |v| options[:out] = v }
         o.on("--reports DIR") { |v| options[:reports] = v }
         o.on("--scan FILE") { |v| options[:scan] = v }
@@ -203,7 +217,7 @@ module InstallationRescan
       raise OptionParser::MissingArgument, "--name" unless options[:name]
 
       release = Fetch.new(gitlab: Gitlab.new(env), project_id: env.fetch("CI_PROJECT_ID", ""), name: options[:name],
-                          out_dir: options[:out]).run
+                          installation: options[:installation], out_dir: options[:out]).run
       out.puts "Release #{release.tag}: #{release.images.size} image SBOMs to re-scan"
       release.images.each { |i| out.puts "  #{i['ref']}" }
       0

@@ -10,11 +10,13 @@
 #                                              SBOM dir with its .sha256 under their own names, e.g.
 #                                              a host's image SBOM; package `test-reports` for JUnit,
 #                                              package `security-reports` for the Security reports)
-#   ruby gitlab_release.rb release [options]   create the Release <version> (tag created on
+#   ruby gitlab_release.rb release [options]   create the Release <tag> (tag created on
 #                                              --ref when missing) with a link per stored file,
 #                                              or add the missing links to an existing one
 #
 #   --name NAME --version VERSION   what is released (default: ci/bin/sbom-subject in the cwd)
+#   --tag TAG                       the Release's tag and the packages' version, default VERSION
+#                                   (an Installation of an Installer: <installation>-v<version>)
 #   --sbom-dir DIR                  default sbom
 #   --junit-dir DIR                 default $ATOM_CI_JUNIT_DIR or tmp/junit; missing or empty is
 #                                   fine (an ATOM or app without a JUnit reporter)
@@ -45,12 +47,13 @@ class GitlabRelease
 
   DEFAULT_DESCRIPTION = "Lint, test suite and SBOM green on the ATOM CI line atom-ci/v3."
 
-  attr_reader :name, :version
+  attr_reader :name, :version, :tag
 
   def initialize(name:, version:, sbom_dir:, junit_dir:, ref:, description:, security_dir: "security-reports",
-                 env: ENV, out: $stdout)
+                 tag: nil, env: ENV, out: $stdout)
     @name = name
     @version = version
+    @tag = tag || version
     @sbom_dir = sbom_dir
     @junit_dir = junit_dir
     @security_dir = security_dir
@@ -88,13 +91,13 @@ class GitlabRelease
       url = package_url(pkg, file)
       body = File.binread(path)
       if same_file_stored?(url, body)
-        @out.puts "Already stored: #{file} in package #{pkg} #{version}"
+        @out.puts "Already stored: #{file} in package #{pkg} #{tag}"
         next
       end
       response = request(Net::HTTP::Put, url, body, { "Content-Type" => "application/octet-stream" })
       raise Failure, "Upload of #{file} refused: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
 
-      @out.puts "Stored #{file} in package #{pkg} #{version}"
+      @out.puts "Stored #{file} in package #{pkg} #{tag}"
     end
     @out.puts "Packages: #{@env.fetch('CI_PROJECT_URL', '<project>')}/-/packages"
   end
@@ -107,14 +110,14 @@ class GitlabRelease
     links = assets.map do |pkg, _path, file|
       { "name" => file, "url" => package_url(pkg, file), "direct_asset_path" => "/#{file}", "link_type" => "other" }
     end
-    tag = URI.encode_www_form_component(version)
-    existing = request(Net::HTTP::Get, "#{project_url}/releases/#{tag}")
+    encoded = URI.encode_www_form_component(tag)
+    existing = request(Net::HTTP::Get, "#{project_url}/releases/#{encoded}")
     case existing
     when Net::HTTPNotFound then create_release(links)
-    when Net::HTTPSuccess then add_links(tag, JSON.parse(existing.body), links)
-    else raise Failure, "Reading Release #{version} failed: HTTP #{existing.code} #{existing.body.to_s[0, 300]}"
+    when Net::HTTPSuccess then add_links(encoded, JSON.parse(existing.body), links)
+    else raise Failure, "Reading Release #{tag} failed: HTTP #{existing.code} #{existing.body.to_s[0, 300]}"
     end
-    @out.puts "Release: #{@env.fetch('CI_PROJECT_URL', '<project>')}/-/releases/#{tag}"
+    @out.puts "Release: #{@env.fetch('CI_PROJECT_URL', '<project>')}/-/releases/#{encoded}"
   end
 
   private
@@ -135,17 +138,17 @@ class GitlabRelease
 
   def project_url = "#{@api}/projects/#{URI.encode_www_form_component(@project)}"
 
-  def package_url(pkg, file) = "#{project_url}/packages/generic/#{pkg}/#{version}/#{file}"
+  def package_url(pkg, file) = "#{project_url}/packages/generic/#{pkg}/#{tag}/#{file}"
 
   def create_release(links)
-    raise Failure, "No --ref (CI_COMMIT_SHA) to create tag #{version} on" if @ref.to_s.empty?
+    raise Failure, "No --ref (CI_COMMIT_SHA) to create tag #{tag} on" if @ref.to_s.empty?
 
-    payload = { "tag_name" => version, "ref" => @ref, "name" => version, "description" => @description,
+    payload = { "tag_name" => tag, "ref" => @ref, "name" => tag, "description" => @description,
                 "assets" => { "links" => links } }
     response = request(Net::HTTP::Post, "#{project_url}/releases", JSON.generate(payload), json_header)
-    raise Failure, "Creating Release #{version} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
+    raise Failure, "Creating Release #{tag} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
 
-    @out.puts "Created Release #{version} with #{links.size} assets"
+    @out.puts "Created Release #{tag} with #{links.size} assets"
   end
 
   def add_links(tag, release, links)
@@ -153,9 +156,9 @@ class GitlabRelease
     missing = links.reject { |l| have.include?(l["name"]) }
     missing.each do |link|
       response = request(Net::HTTP::Post, "#{project_url}/releases/#{tag}/assets/links", JSON.generate(link), json_header)
-      raise Failure, "Adding #{link['name']} to Release #{version} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
+      raise Failure, "Adding #{link['name']} to Release #{tag} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
     end
-    @out.puts "Release #{version} exists: #{missing.size} asset links added, #{links.size - missing.size} already there"
+    @out.puts "Release #{tag} exists: #{missing.size} asset links added, #{links.size - missing.size} already there"
   end
 
   def same_file_stored?(url, body)
@@ -206,6 +209,7 @@ if $PROGRAM_NAME == __FILE__
     OptionParser.new do |o|
       o.on("--name NAME") { |v| options[:name] = v }
       o.on("--version VERSION") { |v| options[:version] = v }
+      o.on("--tag TAG") { |v| options[:tag] = v }
       o.on("--sbom-dir DIR") { |v| options[:sbom_dir] = v }
       o.on("--junit-dir DIR") { |v| options[:junit_dir] = v }
       o.on("--security-dir DIR") { |v| options[:security_dir] = v }
@@ -214,7 +218,7 @@ if $PROGRAM_NAME == __FILE__
     end.parse!(ARGV)
     raise OptionParser::InvalidArgument, "command must be store or release" unless %w[store release].include?(command)
   rescue OptionParser::ParseError => e
-    warn "#{e.message}\nUsage: ruby #{File.basename(__FILE__)} store|release [--name N --version V] [--sbom-dir D] " \
+    warn "#{e.message}\nUsage: ruby #{File.basename(__FILE__)} store|release [--name N --version V] [--tag T] [--sbom-dir D] " \
          "[--junit-dir D] [--security-dir D] [--ref SHA] [--description TEXT]"
     exit 2
   end

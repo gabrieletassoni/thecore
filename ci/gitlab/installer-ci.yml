@@ -1,4 +1,5 @@
 # Installer CI of the ATOM CI line atom-ci/v3, GitLab only (ADR 0016, Installation SBOM). An
+# Installer holding several Installations uses ci/gitlab/installations-ci.yml instead. An
 # installer (installations/docker/<name>: a compose, one env file per Site) includes
 # ci/versions.yml and this file from the same ref and names its compose and env files:
 #
