@@ -117,7 +117,8 @@ class InstallationsCiTemplateTest < Minitest::Test
     assert_equal %w[installations-ci-listed installations-ci-release installations-ci-tag-check
                     installations-ci-tag-image-sboms installations-ci-tag-installation-sbom installations-ci-tag-plan],
                  pipeline_jobs(TAG)
-    assert_equal %w[installations-ci-tag-check installations-ci-tag-installation-sbom], needs("installations-ci-release").sort
+    assert_equal %w[installations-ci-listed installations-ci-tag-check installations-ci-tag-installation-sbom],
+                 needs("installations-ci-release").sort, "nothing is released past a red check"
   end
 
   def test_the_nightly_re_scans_each_installation_and_nothing_else

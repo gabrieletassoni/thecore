@@ -38,7 +38,7 @@ spec:
 # Tag pipelines, the tag's Installation only (no matrix: a rule cannot match a tag against a matrix
 # variable): installations-ci-listed, installations-ci-tag-{check,plan,image-sboms,installation-sbom}
 # as above, then installations-ci-release (ci/bin/gitlab-release --tag). A tag that is not
-# <listed installation>-v<X.Y.Z> fails every tag job before it reads anything.
+# <listed installation>-v<X.Y.Z> fails the tag's check and plan, so nothing is scanned or released.
 #
 # Nightly schedule only (the Nightly watcher creates it, ADR 0018), one chain per Installation:
 #   installations-ci-nightly-sboms     the Installation SBOM of the Installation's latest Release
@@ -46,7 +46,8 @@ spec:
 #   installations-ci-nightly-rescan    `trivy sbom --scanners vuln` of each image SBOM into
 #                                      security-reports/ (kept even when red: the Nightly watcher's
 #                                      finding register reads them, one product per Installation, ADR 0019),
-#                                      with <installation>/.trivyignore.yaml when present
+#                                      with $INSTALLER_INSTALLATIONS_DIR/<installation>/.trivyignore.yaml
+#                                      when present
 #   installations-ci-nightly-verdict   red on a HIGH or CRITICAL finding with a fix that no unexpired
 #                                      ignore accepts, an image left unscanned, an ignore without expired_at
 #
@@ -155,8 +156,8 @@ installations-ci-listed:
         [ -d "$dir/$i" ] || { echo "ERROR: Installation $i is listed but has no folder $dir/$i" >&2; status=1; }
       done
       # The nightly reads each Installation's own ignore file: one at the root would accept nothing.
-      if [ -f "${INSTALLER_TRIVYIGNORE:-.trivyignore.yaml}" ]; then
-        echo "ERROR: ${INSTALLER_TRIVYIGNORE:-.trivyignore.yaml} is not read by installations-ci.yml: move its entries to $dir/<installation>/.trivyignore.yaml" >&2
+      if [ -f .trivyignore.yaml ]; then
+        echo "ERROR: .trivyignore.yaml at the root is not read by installations-ci.yml: move its entries to $dir/<installation>/.trivyignore.yaml" >&2
         status=1
       fi
       [ "$status" -eq 0 ] && echo "Installations: $listed"
@@ -285,7 +286,9 @@ installations-ci-tag-installation-sbom:
 installations-ci-release:
   extends: [.installations-ci, .installations-ci-tag-rules]
   stage: release
-  needs: [installations-ci-tag-check, installations-ci-tag-installation-sbom]
+  # Nothing is released past a red check. A caller adds its own tests by overriding `needs` with
+  # these three plus its jobs (the Thecore Installer: installer-tests).
+  needs: [installations-ci-listed, installations-ci-tag-check, installations-ci-tag-installation-sbom]
   script:
     - !reference [.installations-ci-which, script]
     - .atom-ci/ci/bin/gitlab-release store --name "$NAME" --version "$VERSION" --tag "$TAG" --junit-dir none --security-dir none

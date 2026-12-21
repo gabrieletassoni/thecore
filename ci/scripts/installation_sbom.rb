@@ -14,13 +14,13 @@
 #       --registry) and whose host project published its image SBOM (package `sbom`, version <tag>,
 #       file image-<repo>-<tag>.cdx.json, thecore_devcontainer scripts/image-sbom.sh) is downloaded
 #       into DIR/published/. Every other image is listed in DIR/generate.txt ("<ref> <file>" lines)
-#       for Trivy to write sbom/<file>. Fails (exit 1) on an image without an exact tag: `latest` without a digest,
-#       no tag at all, or a variable left unset.
+#       for Trivy to write sbom/<file>. Fails (exit 1) on an image without an exact tag: `latest`
+#       without a digest, no tag at all, or a variable left unset.
 #   ruby installation_sbom.rb write --name NAME --version VERSION [--tag TAG] [--out DIR] [--sbom-dir DIR]
 #       Writes sbom/<NAME>-<VERSION>.cdx.json and a .sha256 next to it and to every generated image
 #       SBOM, linked from the package `sbom` <TAG> (default VERSION: the release's tag, where
-#       ci/bin/gitlab-release stores them). Fails (exit 1) when an image's SBOM is missing or records no digest (Trivy could not
-#       pull or scan it).
+#       ci/bin/gitlab-release stores them). Fails (exit 1) when an image's SBOM is missing or records
+#       no digest (Trivy could not pull or scan it).
 #
 # Env files are read only for the variables the `image:` lines use; no value is ever printed.
 # GitLab: CI_API_V4_URL with CI_JOB_TOKEN (or ATOM_CI_GITLAB_TOKEN as PRIVATE-TOKEN). Exit 2 on a

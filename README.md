@@ -285,8 +285,9 @@ Jobs, at every branch and tag pipeline, never at the nightly schedule (never a d
 
 1. `installer-ci-plan` (`ci/bin/installation-sbom plan`): the image of every service, for every
    Site (compose variable interpolation with that Site's env file; no value is ever printed), into
-   `installation/plan.json`. Fails on an image without an exact tag: `latest`, no tag, or an image
-   variable left unset. A digest alone (`image@sha256:...`) is exact. An image of the GitLab
+   `installation/plan.json`. Fails on an image without an exact tag: `latest` without a digest, no
+   tag, or an image variable left unset. A digest is exact, alone (`image@sha256:...`) or next to
+   `latest` (`image:latest@sha256:...`, for an image published only as `latest`). An image of the GitLab
    registry (`CI_REGISTRY`) whose host project published its image SBOM (package `sbom`, version
    `<tag>`, `image-<repo>-<tag>.cdx.json`, written by thecore_devcontainer's `image-sbom.sh`, its
    `.sha256` checked) is linked from there; the installer's `CI_JOB_TOKEN` must be on that
@@ -391,11 +392,13 @@ Installation (`parallel:matrix`; each job needs only its own Installation's jobs
 starts at 2.0.0). The tag pipeline runs one chain without a matrix, for the tag's Installation only
 (a GitLab rule cannot match a tag against a matrix variable, so the jobs read the Installation from
 the tag): `installations-ci-listed`, `installations-ci-tag-check`, `-tag-plan`, `-tag-image-sboms`,
-`-tag-installation-sbom`, then `installations-ci-release` (`ci/bin/gitlab-release --tag`). The
+`-tag-installation-sbom`, then `installations-ci-release` (`ci/bin/gitlab-release --tag`), which
+needs the list, the check and the Installation SBOM green (a caller with its own tests overrides
+its `needs` with these three plus its jobs). The
 Installation SBOM is `<project>-<i>-<X.Y.Z>.cdx.json` (component `<project>-<i>`, version `X.Y.Z`),
 stored with the generated image SBOMs and their `.sha256` in the Generic package `sbom` `<tag>`,
 and the GitLab Release `<tag>` links them. A tag that is not `<listed installation>-v<X.Y.Z>` (an
-old `1.0.0`-style tag included) fails every tag job before anything is read or released.
+old `1.0.0`-style tag included) fails the tag's check and plan, so nothing is scanned or released.
 
 **Nightly** (the schedule on the default branch, ADR 0018): one chain per Installation,
 `installations-ci-nightly-sboms: [<i>]` (`installation-rescan fetch --installation <i>`: the newest

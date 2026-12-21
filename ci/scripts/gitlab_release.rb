@@ -114,7 +114,7 @@ class GitlabRelease
     existing = request(Net::HTTP::Get, "#{project_url}/releases/#{encoded}")
     case existing
     when Net::HTTPNotFound then create_release(links)
-    when Net::HTTPSuccess then add_links(encoded, JSON.parse(existing.body), links)
+    when Net::HTTPSuccess then add_links(JSON.parse(existing.body), links)
     else raise Failure, "Reading Release #{tag} failed: HTTP #{existing.code} #{existing.body.to_s[0, 300]}"
     end
     @out.puts "Release: #{@env.fetch('CI_PROJECT_URL', '<project>')}/-/releases/#{encoded}"
@@ -151,11 +151,11 @@ class GitlabRelease
     @out.puts "Created Release #{tag} with #{links.size} assets"
   end
 
-  def add_links(tag, release, links)
+  def add_links(release, links)
     have = release.dig("assets", "links").to_a.map { |l| l["name"] }
     missing = links.reject { |l| have.include?(l["name"]) }
     missing.each do |link|
-      response = request(Net::HTTP::Post, "#{project_url}/releases/#{tag}/assets/links", JSON.generate(link), json_header)
+      response = request(Net::HTTP::Post, "#{project_url}/releases/#{URI.encode_www_form_component(tag)}/assets/links", JSON.generate(link), json_header)
       raise Failure, "Adding #{link['name']} to Release #{tag} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
     end
     @out.puts "Release #{tag} exists: #{missing.size} asset links added, #{links.size - missing.size} already there"
