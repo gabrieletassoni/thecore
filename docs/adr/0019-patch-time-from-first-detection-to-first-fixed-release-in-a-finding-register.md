@@ -69,3 +69,7 @@ Decided when the Umbrella installer turned out to be archived by mistake (privat
 - **A product listed again gets its retired rows back.** The rows retired on the day it left go live again with their first detection, so the time away counts in the Patch time: the findings were on site all along. Each row records the `absence` (from, to) and the product its `absences`. The same applies to a customer who comes back.
 - Restoring happens before the day's sources are read, so a returning finding continues its row instead of starting a second occurrence. Rows retired on another day are not touched.
 - An added rule on an added state: `format_version` stays 1.
+
+## Amendment 2026-12-21 (latest): an Installation's Release reports do not count
+
+Decided by the user for private ticket 7589: an Installation's Release now carries the Trivy scan of its images (ADR 0016, amendment of the same day). Its rows keep the installer rule: they start from the nightly re-scan and are fixed by the first newer release the nightly re-scans without them, withdrawn when gone from a re-scan of the same release. The register ignores the Trivy reports of an Installation's Release, so they neither start nor fix a row and the Patch time does not depend on them (watcher test with and without the reports). Other products' release reports keep fixing rows as before.
