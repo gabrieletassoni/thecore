@@ -49,9 +49,9 @@ Decided while building the register (Odoo 7556), after its first run on real dat
 
 ## Amendment 2026-12-20 (later): retired products
 
-Decided when the first two installers were archived (Odoo 7566, spec 7564: Florim lost, Fortunati never live).
+Decided when the first two installers were archived (Odoo 7566, spec 7564: Florim lost, Fortunati never live; Florim was a mistake, see the amendment of 2026-12-21 (later)).
 
-- **retired**: a row of a product that left the watcher's inventory (an archived repository, a customer that is no longer served). Its live rows become retired on the first run without the product, with the date; the product records when it left. Like withdrawn it is kept but left out of the Patch time, and never reopened: a finding seen again is a new row.
+- **retired**: a row of a product that left the watcher's inventory (an archived repository, a customer that is no longer served). Its live rows become retired on the first run without the product, with the date; the product records when it left. Like withdrawn it is kept but left out of the Patch time; it goes live again only if the product comes back (amendment 2026-12-21, later).
 - It is an added state, not a change of meaning of the existing ones, so `format_version` stays 1.
 
 ## Amendment 2026-12-21: the inventory names products per Installation
@@ -61,3 +61,11 @@ Decided with the per-Installation releases of ADR 0016 (amendment 2026-12-21, Od
 - **Product = Installation** in an Installer with several Installations: `<repo>:<installation>`, read from that Installation's nightly job and its own releases (`<installation>-v*`). Every other repository is still one product.
 - **A product that moves keeps its history.** When a customer's installer repository becomes an Installation, its rows and release history move to the new product (`previous_products` in the inventory): first detection, Patch time and occurrence are unchanged, nothing is retired. Its old releases stay in the product's history; the first release of the Installation that no longer contains a finding fixes it, as for any installer.
 - The Installer's CI and the inventory must list the same Installations; the watcher reports any difference, so no Installation is re-scanned without reaching the register.
+
+## Amendment 2026-12-21 (later): a product that comes back
+
+Decided when the Florim installer turned out to be archived by mistake (Odoo 7593): the customer still runs it on premise.
+
+- **A product listed again gets its retired rows back.** The rows retired on the day it left go live again with their first detection, so the time away counts in the Patch time: the findings were on site all along. Each row records the `absence` (from, to) and the product its `absences`. The same applies to a customer who comes back.
+- Restoring happens before the day's sources are read, so a returning finding continues its row instead of starting a second occurrence. Rows retired on another day are not touched.
+- An added rule on an added state: `format_version` stays 1.
