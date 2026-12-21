@@ -53,3 +53,11 @@ Decided when the first two installers were archived (private ticket 7566, spec 7
 
 - **retired**: a row of a product that left the watcher's inventory (an archived repository, a customer that is no longer served). Its live rows become retired on the first run without the product, with the date; the product records when it left. Like withdrawn it is kept but left out of the Patch time, and never reopened: a finding seen again is a new row.
 - It is an added state, not a change of meaning of the existing ones, so `format_version` stays 1.
+
+## Amendment 2026-12-21: the inventory names products per Installation
+
+Decided with the per-Installation releases of ADR 0016 (amendment 2026-12-21, private ticket 7571).
+
+- **Product = Installation** in an Installer with several Installations: `<repo>:<installation>`, read from that Installation's nightly job and its own releases (`<installation>-v*`). Every other repository is still one product.
+- **A product that moves keeps its history.** When a customer's installer repository becomes an Installation, its rows and release history move to the new product (`previous_products` in the inventory): first detection, Patch time and occurrence are unchanged, nothing is retired. Its old releases stay in the product's history; the first release of the Installation that no longer contains a finding fixes it, as for any installer.
+- The Installer's CI and the inventory must list the same Installations; the watcher reports any difference, so no Installation is re-scanned without reaching the register.
