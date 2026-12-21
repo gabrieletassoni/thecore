@@ -25,6 +25,9 @@
 #                                   is fine (a caller that writes none)
 #   --ref REF                       commit the tag is created on, default $CI_COMMIT_SHA
 #   --description TEXT              the Release's description
+#   --report-checksums              every JUnit and Security report also gets <stored name>.sha256
+#                                   in its package, linked from the Release (an Installation's
+#                                   Release, Odoo 7589); the SBOMs always have theirs
 #
 # Both commands are safe to re-run: a file the package already has with the same sha256 is not
 # uploaded again, an existing Release only gets the links it lacks. GitLab: CI_API_V4_URL, CI_PROJECT_ID
@@ -50,7 +53,7 @@ class GitlabRelease
   attr_reader :name, :version, :tag
 
   def initialize(name:, version:, sbom_dir:, junit_dir:, ref:, description:, security_dir: "security-reports",
-                 tag: nil, env: ENV, out: $stdout)
+                 tag: nil, report_checksums: false, env: ENV, out: $stdout)
     @name = name
     @version = version
     @tag = tag || version
@@ -59,6 +62,7 @@ class GitlabRelease
     @security_dir = security_dir
     @ref = ref
     @description = description
+    @report_checksums = report_checksums
     @env = env
     @out = out
     @api = env.fetch("CI_API_V4_URL") { raise Failure, "CI_API_V4_URL is not set" }.chomp("/")
@@ -67,7 +71,9 @@ class GitlabRelease
 
   def dry_run? = !@env.fetch("ATOM_CI_PUBLISH_DRY_RUN", "").empty?
 
-  # [package, local path, file name in the package]
+  # [package, source, file name in the package]; source = a local path, or a Checksum of a report.
+  Checksum = Struct.new(:body)
+
   def assets
     sbom = "#{name}-#{version}.cdx.json"
     files = [sbom, "#{sbom}.sha256"].map do |f|
@@ -79,8 +85,9 @@ class GitlabRelease
     files += other_sboms(sbom)
     junit = Dir[File.join(@junit_dir, "*.xml")].select { |f| File.size?(f) }.sort
     security = Dir[File.join(@security_dir, "*")].select { |f| File.file?(f) && File.size?(f) }.sort
-    files + junit.map { |path| [package("test-reports"), path, asset_name(path)] } +
-      security.map { |path| [package("security-reports"), path, asset_name(path)] }
+    reports = junit.map { |path| [package("test-reports"), path, asset_name(path)] } +
+              security.map { |path| [package("security-reports"), path, asset_name(path)] }
+    files + (@report_checksums ? reports.flat_map { |report| [report, checksum(*report)] } : reports)
   end
 
   # A report's name in its package and on the Release: <name>-<version>-<file>.
@@ -89,7 +96,7 @@ class GitlabRelease
   def store
     assets.each do |pkg, path, file|
       url = package_url(pkg, file)
-      body = File.binread(path)
+      body = path.is_a?(Checksum) ? path.body : File.binread(path)
       if same_file_stored?(url, body)
         @out.puts "Already stored: #{file} in package #{pkg} #{tag}"
         next
@@ -132,6 +139,11 @@ class GitlabRelease
         [package("sbom"), p, File.basename(p)]
       end
     end
+  end
+
+  # The .sha256 of a stored report, in sha256sum's format, naming the report as stored.
+  def checksum(pkg, path, file)
+    [pkg, Checksum.new("#{Digest::SHA256.file(path).hexdigest}  #{file}\n"), "#{file}.sha256"]
   end
 
   def package(base) = dry_run? ? "#{base}-dry-run" : base
@@ -215,11 +227,12 @@ if $PROGRAM_NAME == __FILE__
       o.on("--security-dir DIR") { |v| options[:security_dir] = v }
       o.on("--ref REF") { |v| options[:ref] = v }
       o.on("--description TEXT") { |v| options[:description] = v }
+      o.on("--report-checksums") { options[:report_checksums] = true }
     end.parse!(ARGV)
     raise OptionParser::InvalidArgument, "command must be store or release" unless %w[store release].include?(command)
   rescue OptionParser::ParseError => e
     warn "#{e.message}\nUsage: ruby #{File.basename(__FILE__)} store|release [--name N --version V] [--tag T] [--sbom-dir D] " \
-         "[--junit-dir D] [--security-dir D] [--ref SHA] [--description TEXT]"
+         "[--junit-dir D] [--security-dir D] [--ref SHA] [--description TEXT] [--report-checksums]"
     exit 2
   end
   unless options[:name] && options[:version]

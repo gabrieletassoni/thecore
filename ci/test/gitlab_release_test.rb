@@ -3,6 +3,7 @@
 # Tests ci/bin/gitlab-release (ci/scripts/gitlab_release.rb) against a fake GitLab API: package
 # uploads, the Release with its asset links, re-runs, dry runs and the token headers.
 require "minitest/autorun"
+require "digest"
 require "json"
 require "open3"
 require "socket"
@@ -151,6 +152,33 @@ class GitlabReleaseTest < Minitest::Test
 
     assert_equal 0, code, out
     assert @gitlab.packages.key?("security-reports/1.2.3/demo_atom-1.2.3-licences.txt")
+  end
+
+  # An Installation's Release (Odoo 7589): every report with its own .sha256, which names the
+  # report as stored, next to it in its package and linked from the Release.
+  def test_report_checksums_store_and_link_a_sha256_per_report
+    add_security_reports
+    %w[store release].each do |command|
+      out, code = run_script(command, "--report-checksums")
+      assert_equal 0, code, out
+    end
+
+    junit = "test-reports/1.2.3/demo_atom-1.2.3-TEST-all.xml"
+    assert_equal "#{Digest::SHA256.hexdigest('<testsuites/>')}  demo_atom-1.2.3-TEST-all.xml\n", @gitlab.packages["#{junit}.sha256"]
+    assert_equal "#{Digest::SHA256.hexdigest('{"results":[]}')}  demo_atom-1.2.3-bundler-audit.json\n",
+                 @gitlab.packages["security-reports/1.2.3/demo_atom-1.2.3-bundler-audit.json.sha256"]
+    assert_equal 2 + 3 * 2, @gitlab.packages.size, "the SBOM's own .sha256 is not doubled"
+    links = @gitlab.releases.fetch("1.2.3").dig("assets", "links").map { |l| l["name"] }
+    assert_includes links, "demo_atom-1.2.3-brakeman.json.sha256"
+    assert_includes links, "demo_atom-1.2.3-TEST-all.xml.sha256"
+  end
+
+  def test_without_report_checksums_no_report_gets_a_sha256
+    add_security_reports
+    out, code = run_script("store")
+
+    assert_equal 0, code, out
+    assert_empty @gitlab.packages.keys.grep(/-(TEST-all\.xml|\w+\.json)\.sha256\z/)
   end
 
   # A host app's image SBOM, written by thecore_devcontainer's docker-build.sh (its #26) next to the
