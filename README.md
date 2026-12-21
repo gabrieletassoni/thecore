@@ -374,7 +374,8 @@ include:
 ```
 
 **Branch pipelines**: `installations-ci-listed` fails when the input and the folders under
-`INSTALLER_INSTALLATIONS_DIR` differ (a new Installation is added to both), then one chain per
+`INSTALLER_INSTALLATIONS_DIR` differ (a new Installation is added to both), and when a
+`.trivyignore.yaml` sits at the root (the nightly reads only `installations/<i>/.trivyignore.yaml`), then one chain per
 Installation (`parallel:matrix`; each job needs only its own Installation's jobs, through
 `$[[ matrix.INSTALLATION ]]`, so one Installation's failure leaves the others' results intact):
 
