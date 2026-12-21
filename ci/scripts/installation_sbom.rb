@@ -7,7 +7,8 @@
 #
 #   ruby installation_sbom.rb plan  --compose FILE[,FILE] --env-files GLOB[,GLOB] [--out DIR]
 #   ruby installation_sbom.rb plan  --stacks "FILE[,FILE]=[GLOB[,GLOB]];..." [--out DIR]
-#       Reads the images of every service from the compose files, once per env file (a Site), or,
+#       Reads the images of every service from the compose files, once per env file (a Site; a service
+#       under `profiles` only for the env files whose COMPOSE_PROFILES activates it, as Compose does), or,
 #       with --stacks, each stack's compose files only with that stack's env files (none: images
 #       hard-coded; the Site is then the stack's directory, as for an env file named `.env`), and
 #       writes DIR/plan.json. An image whose registry is the GitLab registry ($CI_REGISTRY, or
@@ -69,8 +70,9 @@ module InstallationSbom
         sources.each do |env_file, named_after|
           site = site_name(named_after, from_env: !env_file.nil?)
           vars = env_file ? EnvFile.read(env_file) : {}
+          profiles = vars.fetch("COMPOSE_PROFILES", "").split(",").map(&:strip).reject(&:empty?)
           compose_files.each do |compose|
-            services(compose).each do |service, image|
+            services(compose, profiles).each do |service, image|
               where = "#{compose} service #{service}#{" with #{File.basename(env_file)}" if env_file}"
               ref = Interpolation.expand(image, vars, where)
               entry = (by_ref[ref] ||= Image.new(ref: ref, services: [], sites: [], parsed: ImageRef.parse(ref)))
@@ -135,9 +137,14 @@ module InstallationSbom
       raise Failure, "#{image.ref}: the published image SBOM does not match its .sha256"
     end
 
-    def services(compose)
+    # [name, image] of every service that runs with +profiles+ (COMPOSE_PROFILES of the env file), as
+    # Docker Compose decides: a service under `profiles` only when one of them is active (or "*").
+    def services(compose, profiles = [])
       doc = YAML.safe_load(File.read(compose), aliases: true) || {}
-      doc.fetch("services", {}).map do |name, service|
+      doc.fetch("services", {}).filter_map do |name, service|
+        own = service.is_a?(Hash) ? Array(service["profiles"]).map(&:to_s) : []
+        next unless own.empty? || profiles.include?("*") || own.intersect?(profiles)
+
         image = service.is_a?(Hash) ? service["image"] : nil
         raise Failure, "#{compose}: service #{name} has no image (an installer never builds)" if image.to_s.empty?
 

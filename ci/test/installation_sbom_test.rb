@@ -329,6 +329,29 @@ class InstallationSbomTest < Minitest::Test
     assert_match(/IMAGE_TAG_BACKEND is not set/, error.message)
   end
 
+  # A service under `profiles` runs only where the env file's COMPOSE_PROFILES names one of them, as
+  # Docker Compose does: a second frontend of one Deployment is in the plan only for that Deployment.
+  def test_a_service_under_profiles_counts_only_for_the_env_files_that_activate_it
+    compose = File.join(@dir, "compose.yml")
+    File.write(compose, JSON.generate("services" => {
+                                        "backend" => { "image" => "${IMAGE_TAG_BACKEND}" },
+                                        "frontend2" => { "image" => "${IMAGE_TAG_FRONTEND2:-}", "profiles" => ["frontend2"] },
+                                        "tools" => { "image" => "${IMAGE_TAG_BACKEND}", "profiles" => ["tools"] }
+                                      }))
+    plain = File.join(@dir, "plain.env")
+    File.write(plain, "IMAGE_TAG_BACKEND=#{BACKEND}\n")
+    two = File.join(@dir, "two.env")
+    File.write(two, "IMAGE_TAG_BACKEND=#{BACKEND}\nCOMPOSE_PROFILES=other, frontend2\n" \
+                    "IMAGE_TAG_FRONTEND2=registry.example.com/spot/frontend/app/maintenance:0.0.202\n")
+
+    images = plan(env_files: [plain, two], compose: compose).images.to_h { |i| [i.ref, [i.services, i.sites]] }
+
+    assert_equal({
+                   BACKEND => [%w[backend], %w[plain two]],
+                   "registry.example.com/spot/frontend/app/maintenance:0.0.202" => [%w[frontend2], %w[two]]
+                 }, images)
+  end
+
   # --- stacks: one compose per stack, each read only with its own env files (spot-acme) ---------
 
   STACKS = File.join(FIXTURES, "stacks")
