@@ -100,3 +100,12 @@ Decided with the one Installer for every on-premise customer (the Installer's AD
 - Branch pipelines check every Installation (the Installer's own check, the plan and a dry-run Installation SBOM), one job chain each, so one Installation's failure does not hide another's.
 - The nightly re-scans the latest release of each Installation (`<installation>-v*`) with that Installation's own `.trivyignore.yaml`.
 - The line ships this as `ci/gitlab/installations-ci.yml`, next to `installer-ci.yml` for the one-customer installers that have not moved yet. `latest` next to a digest counts as exact, for third-party images published only as `latest`.
+
+## Amendment 2026-12-21 (later): an Installation's Release carries its reports
+
+Decided by the user for Odoo 7589 (spec 7564): the Release of an Installation carried only SBOMs, while an ATOM's or host's carries its JUnit and Security reports too.
+
+- Every Installation Release (`<installation>-v<X.Y.Z>`) carries three reports, each with its own `.sha256` naming the report as stored, kept forever like the SBOMs: the **Trivy JSON scan** of every image of the release (from its image SBOM, with the Installation's `.trivyignore.yaml`, as the nightly does) and the **output of the Installer's check** (`bin/check-config <installation>`) in the package `security-reports` `<tag>`, the **Installer's tests as JUnit** in `test-reports` `<tag>`.
+- The release fails when any of the three is missing; a finding in the scan never blocks it (as for every image scan above).
+- Releases published before stay as they are (`depetro-v2.0.0-rc.1`, `coprob-v2.0.0-rc.1`): no backfill.
+- The finding register does not read these Trivy reports: an Installation's rows start and close only by its nightly re-scan (ADR 0019, amendment of the same day), so its Patch time is the same with or without them.
