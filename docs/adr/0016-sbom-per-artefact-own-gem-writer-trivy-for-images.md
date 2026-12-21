@@ -91,3 +91,12 @@ The SBOM and the JUnit report were the only files kept per version. bundler-audi
 The findings in these reports, together with platform alerts and image and installation scans, feed the finding register and the **Patch time** of ADR 0019. New term in `GLOSSARY.md`: **Security report**.
 
 Trivy is pinned in the line's `ci/versions.yml`, by version and by image digest (thecore#52, following thecore#37 after GHSA-69fq-xp46-6x23), as the only Trivy for the line and the image build.
+
+## Amendment 2026-12-21: one release and one nightly per Installation of an Installer
+
+Decided with the one Installer for every on-premise customer (the Installer's ADR 0002, Odoo spec 7564, ticket 7571): one repository holds several **Installations**, one per customer. The unit of release is the Installation, not the repository.
+
+- A tag `<installation>-v<X.Y.Z>` releases one Installation: its Installation SBOM `<project>-<installation>-<X.Y.Z>.cdx.json` (component `<project>-<installation>`, version `X.Y.Z`) and the SBOMs of its images go to the Generic package `sbom` `<tag>`, linked from the GitLab Release `<tag>`. Other Installations are untouched by the tag.
+- Branch pipelines check every Installation (the Installer's own check, the plan and a dry-run Installation SBOM), one job chain each, so one Installation's failure does not hide another's.
+- The nightly re-scans the latest release of each Installation (`<installation>-v*`) with that Installation's own `.trivyignore.yaml`.
+- The line ships this as `ci/gitlab/installations-ci.yml`, next to `installer-ci.yml` for the one-customer installers that have not moved yet. `latest` next to a digest counts as exact, for third-party images published only as `latest`.
