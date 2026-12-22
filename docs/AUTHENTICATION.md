@@ -257,7 +257,7 @@ ThecoreAuthCommons.otp_eligibility = ->(email:, **context) { Contact.find_by(ema
 
 After `THECORE_LOGIN_FAILURES_PER_MINUTE` (default **20**; `0` turns it off) failed logins from one IP address within the current minute, every login attempt from that IP answers `429` with `Retry-After` until the minute ends, even with the right password. Watched: `POST /users/sign_in`, `POST /api/v<N>/authenticate`, the `/users/auth/<provider>/callback` routes. Successful logins never count, so offices behind one NAT are not affected.
 
-Behind a reverse proxy the client's address is read from `X-Forwarded-For` only when the proxy is trusted: Rails' private ranges by default, otherwise set `config.action_dispatch.trusted_proxies`. Counters live in memory (one app process per installation) and reset on restart.
+Behind a reverse proxy the client's address is read from `X-Forwarded-For` only when the proxy is trusted: Rails' private ranges by default, otherwise set `config.action_dispatch.trusted_proxies`. The count is one per installation, in the app's own PostgreSQL, whatever the number of Puma workers (`WEB_CONCURRENCY`), and a restart keeps it; while the database table can't be used each process counts in its own memory (thecore_auth_commons 3.19.0; before it, always in memory, so each worker allowed the full limit).
 model_driven_api's OAuth callbacks are watched too, and all paths are matched after the `RAILS_RELATIVE_URL_ROOT` prefix. The `429` message follows the browser's language (English, Italian).
 
 ---

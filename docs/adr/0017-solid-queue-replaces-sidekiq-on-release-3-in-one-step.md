@@ -1,6 +1,6 @@
 # Solid Queue replaces Sidekiq on release/3 in one step, and Redis leaves after it
 
-**Status**: accepted (2026-12-04, [thecore_background_jobs#5](https://github.com/gabrieletassoni/thecore_background_jobs/issues/5); amended 2026-12-05: stage 2 timing)
+**Status**: accepted (2026-12-04, [thecore_background_jobs#5](https://github.com/gabrieletassoni/thecore_background_jobs/issues/5); amended 2026-12-05: stage 2 timing; amended 2026-12-22: the failed-login count is in PostgreSQL)
 
 Sidekiq is the only Licence exception on release/3 (ADR 0015: LGPL-3.0), and Sidekiq 7 caps `connection_pool < 3`, `rack < 3.3` and `redis-client < 1`, which holds back security updates of the whole bundle. Host ADR 0035 of mytask-imas had already decided the design (Solid Queue and Solid Cable in the app's own PostgreSQL, Mission Control, a separate worker), but only for release/4. Redis has just three consumers: Sidekiq, Action Cable and the failed-login limit. In the field it runs as Redis 6.2, KeyDB (unmaintained), Redis 7.4 (RSALv2/SSPLv1) and Redis 8 (AGPLv3), none of which the gem gate sees. Research: `docs/research/solid-queue-release3.md` in mytask-imas.
 
@@ -45,3 +45,13 @@ Phase 0 is done (every release/3 host on Rails 8.1), so the GitLab hosts move to
 - Each host takes stage 1 and stage 2 in **one release**: Solid Queue, Solid Cable, the in-memory failed-login limit, no `redis` gem. `thecore_background_jobs` keeps the first-boot Redis import (`redis-client`), so the jobs still waiting in an installation's Redis are imported on its first boot as long as `REDIS_URL` is set.
 - The gate moves from "stage 1 in production everywhere" to **each installation**: an installer drops `cache` and `REDIS_URL` only on the update after a boot whose import found Redis empty (installer tickets, one per installation). The devcontainer's Labs compose drops `cache` only after every Labs stack has booted the new version once.
 - The RFID gate stays: De Petro's production moves to Solid Cable only after the Labs load test passes (p95 under 300 ms, no lost reads).
+
+## Amendment (2026-12-22): the failed-login count is in PostgreSQL
+
+Stage 2 put the failed-login limit in an in-memory store, "exact with one Puma process per installation". Nothing enforces that premise: Puma reads `WEB_CONCURRENCY` by itself, and the Thecore Installer already sets it to 5. With 5 workers and a limit of 20, 100 failed logins from one IP got through in a minute ([thecore_auth_commons#58](https://github.com/gabrieletassoni/thecore_auth_commons/issues/58)). The owner decided:
+
+- The count lives in a small table owned by `thecore_auth_commons` (`login_failure_counts`, from 3.19.0), in the app's own PostgreSQL, one row per client IP and clock minute, shared by every process. No model, no scheduled cleanup.
+- While the table can't be used, each process counts in memory, as stage 2 did, and logs a warning: the limit never turns a login into an error.
+- An installation may run more than one Puma process, as far as this limit is concerned.
+
+Rejected: Solid Cache on release/3 (a gem and a table in every host app for one counter; it stays the release/4 design, host ADR 0040) and requiring a single Puma process (it would block sizing Puma to the machine, [thecore_devcontainer#31](https://github.com/gabrieletassoni/thecore_devcontainer/issues/31)).
