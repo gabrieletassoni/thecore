@@ -1330,6 +1330,15 @@ share these rules (thecore_generators 3.21.0):
   status line (add the entry by hand); a rewritten file loses its comments and quoting, and the
   output says `reformatted`.
 - **Starter JavaScript** writes the server's message with `textContent`, never `innerHTML`.
+- **Loaded again after a development reload.** RailsAdmin resets its configuration before every
+  code reload; thecore_ui_rails_admin (>= 3.15.0, UIRA-063) then `load`s again every action file
+  already required under `lib/root_actions`, `lib/member_actions` and `lib/collection_actions`, in
+  the order they were first required. An action file must be safe to load twice: only the
+  `add_action` call, any constant guarded with `unless defined?`. RailsAdmin configuration that is
+  not an action (e.g. `RailsAdmin::Config.label_methods << :code`) goes in the ATOM's
+  `after_initialize` through `ThecoreUiRailsAdmin.configure_rails_admin { |config| ... }`, which runs
+  the block at boot and again after every reload (UIRA-064); written directly, it is gone after the
+  first reload in development.
 - `--non-interactive` is accepted (they never prompt); an invalid name exits `1`.
 
 ---

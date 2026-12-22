@@ -95,6 +95,12 @@ sequence based on the situation.
   `model_driven_api`'s Swagger discovery uses `instance_methods(false)`, which excludes methods
   from included modules.
 
+- RailsAdmin action files (`lib/root_actions`, `lib/member_actions`, `lib/collection_actions`) are
+  loaded again after a development reload (thecore_ui_rails_admin UIRA-063): only `add_action`, any
+  constant guarded with `unless defined?`. Other RailsAdmin configuration goes through
+  `ThecoreUiRailsAdmin.configure_rails_admin { |config| ... }` in `after_initialize` (UIRA-064);
+  see `docs/GUIDE.md` §4.9 in the thecore repo.
+
 <!-- TODO: any ATOM-specific conventions. -->
 
 ## Common commands
