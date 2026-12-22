@@ -686,7 +686,7 @@ existing ATOM, `--gem-host`, missing flags) prints its message and exits `1`, wr
    Once published (bump lib/tcp_debugger/version.rb and push to release/3; the CI publishes it), switch to the published gem:
      4. Replace that line with gem "tcp_debugger", "~> <major.minor>"
      5. bundle update tcp_debugger --conservative, then commit Gemfile.lock together with the submodule pointer
-   Its own tests run from its directory, on its own test database, as the ATOM CI line runs them: cd <path-to-app>/vendor/submodules/tcp_debugger && bundle install && (cd test/dummy && bin/rails db:create) && bundle exec rake test
+   Its own tests run from its directory, on its own test database, as the ATOM CI line runs them: cd <path-to-app>/vendor/submodules/tcp_debugger && bundle install && (cd test/dummy && RAILS_ENV=test bin/rails db:create) && bundle exec rake test
    Its CI is the ATOM CI line atom-ci/v3: ask the maintainer to add it to the Nightly watcher's watched list (thecore docs/GUIDE.md section 4.2.3).
    From then on every change follows the same loop: edit and test in vendor/submodules/tcp_debugger, bump the version, push to release/3, wait for the gem server, bundle update tcp_debugger --conservative, commit Gemfile.lock + the submodule pointer.
    ```
