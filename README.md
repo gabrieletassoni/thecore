@@ -328,8 +328,9 @@ only these three jobs, and they run only on a schedule:
 1. `installer-ci-nightly-sboms` (`ci/bin/installation-rescan fetch`): the latest GitLab Release
    (`releases?order_by=released_at`), its Installation SBOM from the package `sbom` `<tag>`
    (checked against its `.sha256`) and every image SBOM it links (checked against the SHA-256 of the
-   link; a published host image SBOM is read from its host project with the job token, so the
-   allowlist of plan still applies), into `nightly/sbom/`, with `nightly/scan.txt` and
+   link; the copy stored with the release first, so the schedule's owner needs no access to a private
+   host project; a release older than the copies is read from the host project with the job token,
+   where the allowlist of plan and the owner's own access apply), into `nightly/sbom/`, with `nightly/scan.txt` and
    `nightly/release.txt`. An installer without a release fails: tag one first.
 2. `installer-ci-nightly-rescan`: the pinned Trivy runs `trivy sbom --scanners vuln` on each image
    SBOM, every severity, with `INSTALLER_TRIVYIGNORE` (default `.trivyignore.yaml`) when the file
