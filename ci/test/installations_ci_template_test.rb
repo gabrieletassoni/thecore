@@ -236,8 +236,9 @@ class InstallationsCiTemplateTest < Minitest::Test
     File.chmod(0o755, File.join(dir, name))
   end
 
-  # Every image of the release is scanned from its SBOM, the generated and the published ones, not
-  # the Installation SBOM itself, with the Installation's ignore file like the nightly.
+  # Every image of the release is scanned once from its SBOM in sbom/, the generated and the published
+  # ones (the Installation SBOM job copies those there, private ticket 7573), not the Installation SBOM itself,
+  # with the Installation's ignore file like the nightly.
   def test_the_scan_writes_a_trivy_report_per_image_sbom
     reports = []
     out, status = run_script("installations-ci-tag-scan", { "CI_COMMIT_TAG" => "initech-v2.0.0" },
@@ -247,11 +248,13 @@ class InstallationsCiTemplateTest < Minitest::Test
       FileUtils.mkdir_p(File.join(dir, "installation/published"))
       %w[thecore-installer-initech-2.0.0.cdx.json image-postgres-18.cdx.json].each { |f| File.write(File.join(dir, "sbom", f), "{}") }
       File.write(File.join(dir, "installation/published/image-backend-3.9.5.cdx.json"), "{}")
+      File.write(File.join(dir, "sbom/image-backend-3.9.5.cdx.json"), "{}")
       File.write(File.join(dir, "installations/initech/.trivyignore.yaml"), "vulnerabilities: []\n")
     end
     assert status.success?, out
     assert_match(%r{trivy sbom .*--ignorefile installations/initech/\.trivyignore\.yaml --show-suppressed .*--format json --output security-reports/trivy-image-postgres-18\.json sbom/image-postgres-18\.cdx\.json}, out)
-    assert_match(%r{--output security-reports/trivy-image-backend-3\.9\.5\.json installation/published/image-backend-3\.9\.5\.cdx\.json}, out)
+    assert_match(%r{--output security-reports/trivy-image-backend-3\.9\.5\.json sbom/image-backend-3\.9\.5\.cdx\.json}, out)
+    assert_equal 2, out.scan(/^trivy sbom /).size, "each image SBOM once"
     refute_match(/trivy-thecore-installer-initech/, out, "the Installation SBOM is not an image")
     assert_equal %w[trivy-image-backend-3.9.5.json trivy-image-postgres-18.json], reports
     scan = job("installations-ci-tag-scan")

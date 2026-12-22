@@ -325,7 +325,9 @@ installations-ci-tag-scan:
       set --
       if [ -f "$ignorefile" ]; then set -- --ignorefile "$ignorefile" --show-suppressed; fi
       count=0
-      for sbom in sbom/*.cdx.json installation/published/*.cdx.json; do
+      # sbom/ holds every image SBOM of the release: the published ones too, copied there by
+      # installation-sbom write (private ticket 7573).
+      for sbom in sbom/*.cdx.json; do
         [ -f "$sbom" ] || continue
         file="$(basename "$sbom")"
         [ "$file" = "$NAME-$VERSION.cdx.json" ] && continue   # the Installation SBOM: links, no packages
