@@ -252,9 +252,11 @@ class InstallationSbomTest < Minitest::Test
     assert_equal "#{Digest::SHA256.file(copy).hexdigest}  image-backend-3.9.5.cdx.json\n", File.read("#{copy}.sha256")
   end
 
-  def test_two_published_image_sboms_with_the_same_name_fail_the_installation_sbom
+  # Two published SBOMs with one name fail the plan already (above); here a generated one has the
+  # published one's name (an image whose dashed path is the host's last path segment, same tag).
+  def test_a_generated_image_sbom_with_a_published_ones_name_fails_the_installation_sbom
     sbom_dir = planned_and_scanned
-    File.write(File.join(sbom_dir, "image-backend-3.9.5.cdx.json"), "{\"other\":true}")
+    File.write(File.join(sbom_dir, "image-backend-3.9.5.cdx.json"), JSON.generate(trivy_sbom("backend:3.9.5", "sha256:#{'1' * 64}")))
 
     error = assert_raises(InstallationSbom::Failure) { write(sbom_dir) }
     assert_match(/image-backend-3\.9\.5\.cdx\.json/, error.message)

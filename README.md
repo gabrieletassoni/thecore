@@ -292,7 +292,9 @@ Jobs, at every branch and tag pipeline, never at the nightly schedule (never a d
    `<tag>`, `image-<repo>-<tag>.cdx.json`, written by thecore_devcontainer's `image-sbom.sh`, its
    `.sha256` checked) is linked from there; the installer's `CI_JOB_TOKEN` must be on that
    project's job token allowlist to read it. Every other image is listed in
-   `installation/generate.txt`.
+   `installation/generate.txt`. A service under Compose `profiles` counts only for the Sites whose env
+   file's `COMPOSE_PROFILES` activates it, as Compose decides (IMAS `mytask`: `frontend2`); the others
+   always count.
 2. `installer-ci-image-sboms`: the pinned Trivy (`ATOM_CI_TRIVY_IMAGE`, job image) writes the SBOM
    of each listed image to `sbom/image-<path>-<tag>.cdx.json`, straight from the registry (no Docker
    daemon). Credentials only for `CI_REGISTRY`, in a Docker config file. An image Trivy cannot pull
@@ -316,7 +318,8 @@ Jobs, at every branch and tag pipeline, never at the nightly schedule (never a d
    `<tag>` (kept forever), and the GitLab Release `<tag>` linking them. A published host image SBOM
    is linked from the Installation SBOM at its host project, and a copy (same bytes, own `.sha256`)
    is stored and linked with the Release, so the Release page carries every image SBOM; two images
-   whose published SBOMs share a file name fail the plan.
+   whose published SBOMs share a file name fail the plan, a generated SBOM with a published one's
+   name fails the Installation SBOM.
 
 Tag a release on a commit whose branch pipeline is green; the tag is the installer's version.
 
@@ -403,14 +406,15 @@ like the nightly; findings never block, an image Trivy cannot scan does), then
 `installations-ci-release` (`ci/bin/gitlab-release --tag --report-checksums`), which needs the list,
 the check, the Installation SBOM and the scan green (a caller with its own tests overrides its
 `needs` with these four plus its jobs). The Installation SBOM is `<project>-<i>-<X.Y.Z>.cdx.json`
-(component `<project>-<i>`, version `X.Y.Z`), stored with the generated image SBOMs and their
-`.sha256` in the Generic package `sbom` `<tag>`, and the GitLab Release `<tag>` links them together
+(component `<project>-<i>`, version `X.Y.Z`), stored with the generated image SBOMs, a copy of every
+published host image SBOM and their `.sha256` in the Generic package `sbom` `<tag>`, and the GitLab Release `<tag>` links them together
 with the **three reports of the Release** (Odoo 7589), each stored as `<project>-<i>-<X.Y.Z>-<file>`
 next to its own `.sha256` (which names it as stored): the Trivy scans and `check-config.txt` in the
 package `security-reports` `<tag>`, the Installer's tests as JUnit (`$INSTALLER_JUNIT_DIR/*.xml`,
 written by the caller's test job) in `test-reports` `<tag>`. The release fails, naming what is
-missing, without any of the three. Releases published before (e.g. `depetro-v2.0.0-rc.1`,
-`coprob-v2.0.0-rc.1`) stay without reports. The finding register does not read an Installation
+missing, without any of the three. Releases published before stay as they are: `depetro-v2.0.0-rc.1`
+and `coprob-v2.0.0-rc.1` without reports, `florim-v2.0.0-rc.1` with the three reports but without its
+backend's SBOM (published by the host project and copied into a Release only since b04e47d). The finding register does not read an Installation
 Release's Trivy reports: an Installation's rows start and close only by its nightly (ADR 0019,
 `settle_installer`), so the Patch time is the same with or without them. A tag that is not `<listed installation>-v<X.Y.Z>` (an
 old `1.0.0`-style tag included) fails the tag's check and plan, so nothing is scanned or released.
