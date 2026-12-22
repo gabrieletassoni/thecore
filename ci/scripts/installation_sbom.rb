@@ -20,7 +20,8 @@
 #   ruby installation_sbom.rb write --name NAME --version VERSION [--tag TAG] [--out DIR] [--sbom-dir DIR]
 #       Writes sbom/<NAME>-<VERSION>.cdx.json and a .sha256 next to it and to every generated image
 #       SBOM, linked from the package `sbom` <TAG> (default VERSION: the release's tag, where
-#       ci/bin/gitlab-release stores them). Fails (exit 1) when an image's SBOM is missing or records
+#       ci/bin/gitlab-release stores them). Each published image SBOM is copied into sbom/ too, with
+#       a .sha256, so the Release stores and links it (the Installation SBOM links the host's copy). Fails (exit 1) when an image's SBOM is missing or records
 #       no digest (Trivy could not pull or scan it).
 #
 # Env files are read only for the variables the `image:` lines use; no value is ever printed.
@@ -124,6 +125,10 @@ module InstallationSbom
         verify_sha256(image, body, @packages.package_file(project, "sbom", image.tag, "#{file}.sha256"))
         path = File.join(@out_dir, "published", file)
         FileUtils.mkdir_p(File.dirname(path))
+        if File.exist?(path) && File.binread(path) != body
+          raise Failure, "#{image.ref}: another image's published SBOM has the same name #{file}: " \
+                         "both cannot be linked and released"
+        end
         File.write(path, body)
         return { "source" => "published", "path" => path, "url" => @packages.package_url(project, "sbom", image.tag, file) }
       end
@@ -178,6 +183,7 @@ module InstallationSbom
       generated = images.select { |i| i.dig("sbom", "source") == "generated" }.map { |i| generated_path(i) }
       generated.each { |file| drop_exact_duplicates(file) }
       components = images.map { |image| container(image) }
+      released = images.select { |i| i.dig("sbom", "source") == "published" }.map { |i| release_published(i) }
       own_ref = "#{@name}@#{@version}"
       bom = {
         "$schema" => "http://cyclonedx.org/schema/bom-1.7.schema.json",
@@ -198,11 +204,26 @@ module InstallationSbom
       }
       path = File.join(@sbom_dir, "#{@name}-#{@version}.cdx.json")
       File.write(path, "#{JSON.pretty_generate(bom)}\n")
-      (generated + [path]).each { |file| write_sha256(file) }
+      (generated + released + [path]).each { |file| write_sha256(file) }
       path
     end
 
     private
+
+    # A published host image SBOM goes into the SBOM dir as the host published it, so the Release
+    # stores and links it like a generated one (Odoo 7573: the Releases of florim/coprob rc.1 had
+    # the backend's Trivy scan but not its SBOM). Another image's SBOM there under the same name
+    # (two hosts, same last path segment and tag) would be overwritten: refused.
+    def release_published(image)
+      source = image.dig("sbom", "path")
+      target = File.join(@sbom_dir, File.basename(source))
+      if File.exist?(target) && !FileUtils.compare_file(source, target)
+        raise Failure, "#{image['ref']}: #{File.basename(target)} is already the SBOM of another image " \
+                       "in #{@sbom_dir}: two images would be released under the same SBOM name"
+      end
+      FileUtils.cp(source, target) unless File.exist?(target)
+      target
+    end
 
     def generated_path(image) = File.join(@sbom_dir, File.basename(image.dig("sbom", "path")))
 

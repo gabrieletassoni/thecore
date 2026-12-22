@@ -134,6 +134,25 @@ class InstallationSbomTest < Minitest::Test
     assert_match(/sha256/, error.message)
   end
 
+  # Two host apps of one Installation (IMAS: mytask and mywarehouse) whose backends end in `backend`
+  # with the same tag would publish under the same file name: one would silently replace the other.
+  def test_two_host_images_published_under_the_same_file_name_fail_the_plan
+    files = {}
+    { "app-north" => "north", "app-south" => "south" }.each do |project, body|
+      sbom = "{\"host\":\"#{body}\"}"
+      files["spot/backend/#{project}/sbom/3.9.5/image-backend-3.9.5.cdx.json"] = sbom
+      files["spot/backend/#{project}/sbom/3.9.5/image-backend-3.9.5.cdx.json.sha256"] =
+        "#{Digest::SHA256.hexdigest(sbom)}  image-backend-3.9.5.cdx.json\n"
+    end
+    compose = write_compose(%w[registry.example.com/spot/backend/app-north/backend:3.9.5
+                               registry.example.com/spot/backend/app-south/backend:3.9.5])
+
+    error = assert_raises(InstallationSbom::Failure) do
+      plan(compose: compose, env_files: [], packages: FakePackages.new(files))
+    end
+    assert_match(/image-backend-3\.9\.5\.cdx\.json/, error.message)
+  end
+
   INSTALLER_PACKAGES = "https://gitlab.example.com/api/v4/projects/206/packages/generic/sbom/1.0.0"
 
   # What Trivy writes for an image (shape of the real Trivy 0.75.0 output in trivy-redis.cdx.json),
@@ -220,6 +239,25 @@ class InstallationSbomTest < Minitest::Test
       assert_equal "#{Digest::SHA256.file(file).hexdigest}  #{File.basename(file)}\n", File.read("#{file}.sha256")
     end
     assert_path_exists "#{path}.sha256"
+  end
+
+  # The Release stores and links every file of the SBOM dir: a published host image SBOM too, as
+  # the host published it (the Installation SBOM still links the host's copy).
+  def test_a_published_image_sbom_is_released_with_the_installation_as_published
+    sbom_dir = planned_and_scanned
+    write(sbom_dir)
+
+    copy = File.join(sbom_dir, "image-backend-3.9.5.cdx.json")
+    assert_equal File.read(File.join(FIXTURES, "published/image-backend-3.9.5.cdx.json")), File.read(copy)
+    assert_equal "#{Digest::SHA256.file(copy).hexdigest}  image-backend-3.9.5.cdx.json\n", File.read("#{copy}.sha256")
+  end
+
+  def test_two_published_image_sboms_with_the_same_name_fail_the_installation_sbom
+    sbom_dir = planned_and_scanned
+    File.write(File.join(sbom_dir, "image-backend-3.9.5.cdx.json"), "{\"other\":true}")
+
+    error = assert_raises(InstallationSbom::Failure) { write(sbom_dir) }
+    assert_match(/image-backend-3\.9\.5\.cdx\.json/, error.message)
   end
 
   def test_an_image_trivy_could_not_scan_fails_the_installation_sbom

@@ -313,8 +313,10 @@ Jobs, at every branch and tag pipeline, never at the nightly schedule (never a d
    or `dry-run-<short sha>` on a branch, where the files stay a 30-day artifact.
 4. `installer-ci-release`, tag pipelines only: `ci/bin/gitlab-release store` + `release`: the
    Installation SBOM, the generated image SBOMs and their `.sha256` in the Generic package `sbom`
-   `<tag>` (kept forever), and the GitLab Release `<tag>` linking them. Published host image SBOMs
-   stay in their host project and are only linked.
+   `<tag>` (kept forever), and the GitLab Release `<tag>` linking them. A published host image SBOM
+   is linked from the Installation SBOM at its host project, and a copy (same bytes, own `.sha256`)
+   is stored and linked with the Release, so the Release page carries every image SBOM; two images
+   whose published SBOMs share a file name fail the plan.
 
 Tag a release on a commit whose branch pipeline is green; the tag is the installer's version.
 
