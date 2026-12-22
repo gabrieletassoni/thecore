@@ -5,9 +5,10 @@
 #
 #   ruby installation_rescan.rb fetch --name NAME [--installation INSTALLATION] [--out DIR]
 #       Finds the installer's latest GitLab Release, downloads its Installation SBOM from the Generic
-#       package `sbom` <tag> (checked against its .sha256) and every image SBOM it links (checked
-#       against the SHA-256 of the link), into DIR/sbom/. Writes DIR/scan.txt ("<file> <image>"
-#       lines, for Trivy), DIR/release.txt (the tag) and a copy of the Installation SBOM.
+#       package `sbom` <tag> (checked against its .sha256) and every image SBOM it links (the
+#       release's own copy, else the link; checked against the SHA-256 of the link), into DIR/sbom/.
+#       Writes DIR/scan.txt ("<file> <image>" lines, for Trivy), DIR/release.txt (the tag) and a copy
+#       of the Installation SBOM.
 #       With --installation (an Installer with several Installations, ci/gitlab/installations-ci.yml):
 #       the latest Release tagged <INSTALLATION>-v<version>, whose Installation SBOM is
 #       <NAME>-<INSTALLATION>-<version>.cdx.json.
@@ -61,7 +62,7 @@ module InstallationRescan
       images = JSON.parse(installation).fetch("components", []).select { |c| c["type"] == "container" }.map do |component|
         link = bom_link(component)
         name = unique(File.basename(URI(link["url"]).path), used)
-        File.write(File.join(@out_dir, "sbom", name), image_sbom(component, link))
+        File.write(File.join(@out_dir, "sbom", name), image_sbom(tag, component, link))
         { "file" => name, "ref" => component["name"] }
       end
       File.write(File.join(@out_dir, "scan.txt"), images.map { |i| "#{i['file']} #{i['ref']}\n" }.join)
@@ -85,14 +86,18 @@ module InstallationRescan
       link or raise Failure, "#{component['name']}: no link to its SBOM in the Installation SBOM"
     end
 
-    def image_sbom(component, link)
-      body = @gitlab.get(link["url"]) or raise Failure, "#{component['name']}: cannot read its SBOM (#{link['url']})"
+    # The release's own copy first (installation_sbom.rb stores one of every published host SBOM), then
+    # the link: the owner of the nightly's schedule may not read a private host project. Releases older
+    # than the copies have only the link. Whichever is used must match the link's SHA-256.
+    def image_sbom(tag, component, link)
       expected = Array(link["hashes"]).find { |h| h["alg"] == "SHA-256" }&.dig("content")
-      unless expected == Digest::SHA256.hexdigest(body)
-        raise Failure, "#{component['name']}: its SBOM does not match the SHA-256 of the Installation SBOM's link"
-      end
+      own = @gitlab.package_url(@project_id, "sbom", tag, File.basename(URI(link["url"]).path))
+      bodies = [own, link["url"]].uniq.lazy.filter_map { |url| @gitlab.get(url) }
+      match = bodies.find { |body| expected == Digest::SHA256.hexdigest(body) }
+      return match if match
+      raise Failure, "#{component['name']}: cannot read its SBOM (#{link['url']})" if bodies.first.nil?
 
-      body
+      raise Failure, "#{component['name']}: its SBOM does not match the SHA-256 of the Installation SBOM's link"
     end
 
     def unique(name, used)

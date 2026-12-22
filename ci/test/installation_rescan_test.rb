@@ -158,6 +158,29 @@ class InstallationRescanTest < Minitest::Test
     assert_match(/#{Regexp.escape(BACKEND)}.*SHA-256/, error.message)
   end
 
+  # The release keeps a copy of each published host SBOM: a schedule's owner (a group bot) may have no
+  # access to a private host project, and GitLab lets no group bot join another project.
+  def test_a_host_image_sbom_is_read_from_the_releases_own_copy_first
+    files = released_files
+    files["#{OWN}/image-backend-3.9.5.cdx.json"] = files.delete("#{HOST}/image-backend-3.9.5.cdx.json")
+
+    fetch(files: files)
+
+    assert_equal image_sbom(BACKEND), File.read(File.join(@dir, "sbom/image-backend-3.9.5.cdx.json"))
+  end
+
+  def test_an_own_copy_that_does_not_match_the_link_hash_is_never_used
+    files = released_files
+    files["#{OWN}/image-backend-3.9.5.cdx.json"] = image_sbom("another image with the same file name")
+
+    fetch(files: files)
+    assert_equal image_sbom(BACKEND), File.read(File.join(@dir, "sbom/image-backend-3.9.5.cdx.json"))
+
+    files.delete("#{HOST}/image-backend-3.9.5.cdx.json")
+    error = assert_raises(InstallationRescan::Failure) { fetch(files: files) }
+    assert_match(/#{Regexp.escape(BACKEND)}.*SHA-256/, error.message)
+  end
+
   def test_two_image_sboms_with_the_same_file_name_are_kept_apart
     files = released_files
     other = image_sbom("registry.example.com/spot/backend/app-south/backend:3.9.5")
