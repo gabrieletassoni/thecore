@@ -71,8 +71,10 @@ class GitlabRelease
 
   def dry_run? = !@env.fetch("ATOM_CI_PUBLISH_DRY_RUN", "").empty?
 
-  # [package, source, file name in the package]; source = a local path, or a Checksum of a report.
-  Checksum = Struct.new(:body)
+  # [package, source, file name in the package]; a source answers #read with the bytes to store: a
+  # LocalFile, or the Checksum of a report.
+  LocalFile = Struct.new(:path) { def read = File.binread(path) }
+  Checksum = Struct.new(:body) { def read = body }
 
   def assets
     sbom = "#{name}-#{version}.cdx.json"
@@ -80,13 +82,13 @@ class GitlabRelease
       path = File.join(@sbom_dir, f)
       raise Failure, "#{path} is missing: run ci/bin/sbom first" unless File.size?(path)
 
-      [package("sbom"), path, f]
+      [package("sbom"), LocalFile.new(path), f]
     end
     files += other_sboms(sbom)
     junit = Dir[File.join(@junit_dir, "*.xml")].select { |f| File.size?(f) }.sort
     security = Dir[File.join(@security_dir, "*")].select { |f| File.file?(f) && File.size?(f) }.sort
-    reports = junit.map { |path| [package("test-reports"), path, asset_name(path)] } +
-              security.map { |path| [package("security-reports"), path, asset_name(path)] }
+    reports = junit.map { |path| [package("test-reports"), LocalFile.new(path), asset_name(path)] } +
+              security.map { |path| [package("security-reports"), LocalFile.new(path), asset_name(path)] }
     files + (@report_checksums ? reports.flat_map { |report| [report, checksum(*report)] } : reports)
   end
 
@@ -94,9 +96,9 @@ class GitlabRelease
   def asset_name(path) = "#{name}-#{version}-#{File.basename(path)}"
 
   def store
-    assets.each do |pkg, path, file|
+    assets.each do |pkg, source, file|
       url = package_url(pkg, file)
-      body = path.is_a?(Checksum) ? path.body : File.binread(path)
+      body = source.read
       if same_file_stored?(url, body)
         @out.puts "Already stored: #{file} in package #{pkg} #{tag}"
         next
@@ -114,7 +116,7 @@ class GitlabRelease
       @out.puts "ATOM_CI_PUBLISH_DRY_RUN set: no Release."
       return
     end
-    links = assets.map do |pkg, _path, file|
+    links = assets.map do |pkg, _source, file|
       { "name" => file, "url" => package_url(pkg, file), "direct_asset_path" => "/#{file}", "link_type" => "other" }
     end
     encoded = URI.encode_www_form_component(tag)
@@ -136,14 +138,14 @@ class GitlabRelease
       [path, "#{path}.sha256"].map do |p|
         raise Failure, "#{p} is missing" unless File.size?(p)
 
-        [package("sbom"), p, File.basename(p)]
+        [package("sbom"), LocalFile.new(p), File.basename(p)]
       end
     end
   end
 
   # The .sha256 of a stored report, in sha256sum's format, naming the report as stored.
-  def checksum(pkg, path, file)
-    [pkg, Checksum.new("#{Digest::SHA256.file(path).hexdigest}  #{file}\n"), "#{file}.sha256"]
+  def checksum(pkg, source, file)
+    [pkg, Checksum.new("#{Digest::SHA256.hexdigest(source.read)}  #{file}\n"), "#{file}.sha256"]
   end
 
   def package(base) = dry_run? ? "#{base}-dry-run" : base
