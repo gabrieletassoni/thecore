@@ -212,8 +212,9 @@ module InstallationSbom
 
     # A published host image SBOM goes into the SBOM dir as the host published it, so the Release
     # stores and links it like a generated one (private ticket 7573: the Releases of umbrella/stark rc.1 had
-    # the backend's Trivy scan but not its SBOM). Another image's SBOM there under the same name
-    # (two hosts, same last path segment and tag) would be overwritten: refused.
+    # the backend's Trivy scan but not its SBOM). A generated image SBOM there under the same name
+    # (an image whose dashed path is the host's last path segment, same tag) would be overwritten:
+    # refused. Two published SBOMs with one name never get here: published_sbom refuses them at plan.
     def release_published(image)
       source = image.dig("sbom", "path")
       target = File.join(@sbom_dir, File.basename(source))
