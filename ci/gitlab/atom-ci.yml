@@ -17,9 +17,9 @@
 # Security reports uploaded to the project's Generic package registry and linked from the GitLab
 # Release <version>, the equivalent of the GitHub release (ADR 0016). Security (thecore#26):
 # brakeman blocks at every moment, bundler-audit at release and nightly (ci/bin/security, shared
-# with GitHub). GitLab SAST + Secret Detection run at every branch pipeline, the nightly included,
-# and are report-only: they allow failure, so atom-ci-publish needs them only as optional jobs, for
-# their reports, and they never block it. The nightly keeps the full set of Security reports as the
+# with GitHub). GitLab SAST + Secret Detection run at every branch pipeline, the nightly included.
+# Secret Detection blocks on any finding (private ticket 7825); SAST is report-only: it allows failure, and
+# atom-ci-publish needs it only for its report. The nightly keeps the full set of Security reports as the
 # artifact of atom-ci-nightly-security-reports (thecore#53). A caller that still includes the two
 # templates itself can drop them: they come from here.
 
@@ -133,10 +133,11 @@ atom-ci-practices:
   script:
     - .atom-ci/ci/bin/practices
 
-# Report-only scanners (GitLab templates). On CE they stay green whatever they find; the summary
-# job lists the findings and turns orange (allow_failure). Every branch pipeline, the nightly
-# included (its reports join the nightly's Security reports, thecore#53); never blocking.
-.atom-ci-report-only-rules:
+# Scanners (GitLab templates). On CE they exit 0 whatever they find: SAST only reports, Secret
+# Detection blocks (its script below). The summary job lists the findings of both and turns orange
+# (allow_failure). Every branch pipeline, the nightly included (its reports join the nightly's
+# Security reports, thecore#53).
+.atom-ci-scanner-rules:
   rules:
     - if: $CI_COMMIT_TAG
       when: never
@@ -144,7 +145,7 @@ atom-ci-practices:
 
 # Template jobs keep their own `extends`: the shared rules come in by !reference.
 semgrep-sast:
-  rules: !reference [.atom-ci-report-only-rules, rules]
+  rules: !reference [.atom-ci-scanner-rules, rules]
   stage: test
   needs: []
   cache: []
@@ -153,16 +154,30 @@ semgrep-sast:
     SAST_EXCLUDED_PATHS: "spec, test, tests, tmp, vendor, node_modules, .atom-ci"
 
 secret_detection:
-  rules: !reference [.atom-ci-report-only-rules, rules]
+  rules: !reference [.atom-ci-scanner-rules, rules]
   stage: test
   needs: []
   cache: []
-  allow_failure: true
+  allow_failure: false # The template's job reports only: here a finding blocks (private ticket 7825).
+  script:
+    - /analyzer run
+    # On CE the analyzer exits 0 whatever it finds. Its image has only a POSIX sh, so: anything but an
+    # empty list of findings is red. Never print the report: it holds the values.
+    - |
+      report=gl-secret-detection-report.json
+      if [ ! -s "$report" ]; then echo "The scanner wrote no $report: nothing was checked."; exit 1; fi
+      if tr -d ' \n\t' < "$report" | grep -qF '"vulnerabilities":[]'; then echo "No secrets found."; exit 0; fi
+      echo "Secrets found: file and line are in the log of the job atom-ci-security-summary."
+      echo "A real one: replace it where it is used (it stays in the git history), then take it out of the file."
+      echo "A false positive: end its line with a comment 'gitleaks:allow' and the reason."
+      exit 1
+  artifacts:
+    when: always
 
 atom-ci-security-summary:
   extends: .atom-ci
   stage: test
-  rules: !reference [.atom-ci-report-only-rules, rules]
+  rules: !reference [.atom-ci-scanner-rules, rules]
   needs:
     - job: semgrep-sast
       optional: true
@@ -227,7 +242,7 @@ atom-ci-publish:
     - atom-ci-security
     - atom-ci-practices
     - atom-ci-licences
-    # For their reports only: allow_failure, so a finding never blocks publishing.
+    # For their reports; a secret found blocks publishing, a SAST finding doesn't (allow_failure).
     - job: semgrep-sast
       optional: true
     - job: secret_detection

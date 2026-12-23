@@ -16,7 +16,8 @@
 #                                     and nightly; at release and nightly the tools' native JSON in
 #                                     security-reports/ (artifact)
 #   atom-ci-practices                 ci/bin/practices (ADR 0020), blocking
-#   semgrep-sast, secret_detection    GitLab templates, report-only (allow_failure), their JSON
+#   secret_detection                  GitLab template, blocking on any finding (private ticket 7825)
+#   semgrep-sast                      GitLab template, report-only (allow_failure); both keep their JSON
 #                                     reports as artifacts
 #   atom-ci-security-summary          lists the two templates' findings, orange when there are any
 #   atom-ci-nightly-security-reports  nightly only, stage .post: the day's full set of Security
@@ -84,7 +85,8 @@ atom-ci-practices:
   script:
     - .atom-ci/ci/bin/practices
 
-# Report-only scanners (GitLab templates; on CE they stay green whatever they find). Template jobs
+# Scanners (GitLab templates; on CE they exit 0 whatever they find): SAST only reports, Secret
+# Detection blocks. Template jobs
 # keep their own `extends`: the shared rules come in by !reference. Every branch pipeline, the
 # nightly included (its reports join the nightly's Security reports). A host's compiled assets and
 # its bundle are build output, not source.
@@ -102,7 +104,21 @@ secret_detection:
   stage: test
   needs: []
   cache: []
-  allow_failure: true
+  allow_failure: false # The template's job reports only: here a finding blocks (private ticket 7825).
+  script:
+    - /analyzer run
+    # On CE the analyzer exits 0 whatever it finds. Its image has only a POSIX sh, so: anything but an
+    # empty list of findings is red. Never print the report: it holds the values.
+    - |
+      report=gl-secret-detection-report.json
+      if [ ! -s "$report" ]; then echo "The scanner wrote no $report: nothing was checked."; exit 1; fi
+      if tr -d ' \n\t' < "$report" | grep -qF '"vulnerabilities":[]'; then echo "No secrets found."; exit 0; fi
+      echo "Secrets found: file and line are in the log of the job atom-ci-security-summary."
+      echo "A real one: replace it where it is used (it stays in the git history), then take it out of the file."
+      echo "A false positive: end its line with a comment 'gitleaks:allow' and the reason."
+      exit 1
+  artifacts:
+    when: always
   variables:
     SECRET_DETECTION_EXCLUDED_PATHS: "vendor/bundle, .atom-ci"
 
