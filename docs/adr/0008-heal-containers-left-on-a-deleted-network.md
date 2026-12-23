@@ -24,3 +24,7 @@ The script is the same file, byte for byte, in every Thecore app and in the thre
 - After a network is deleted, the next open recreates the containers and runs `postCreateCommand` again (`bundle update` included), so that one start is slower.
 - Anything stored in a container's writable layer and not in a volume is lost with the container. Nothing in these devcontainers keeps state there.
 - The script relies on two labels: `devcontainer.local_folder` (VS Code's) and `com.docker.compose.project` (compose's). If a VS Code release renames the first one, the script silently does nothing and the original error comes back.
+
+## Amendment 2026-12-23: no devcontainer in the samples (thecore#56)
+
+`samples/devcontainer/`, named above, is deleted: the Thecore Workspace's devcontainer in `thecore_devcontainer` is the only one (ADR 0005, amendment of the same date). The samples copy described here survives only in the `samples-<date>` tags released App templates pin.
