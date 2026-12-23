@@ -227,7 +227,7 @@ It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Pract
 `atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` job as optional).
 Nothing else: the host keeps its tests, `sbom`, `licences`, build, release and deploy jobs. The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
-the image. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
+the image. A `build` with its own `needs` must list `atom-ci-security` and `atom-ci-practices`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
 an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
 `bundle lock` resolves against the host's gem servers: the `BUNDLE_*` credentials its build uses
 must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and
