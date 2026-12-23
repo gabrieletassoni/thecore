@@ -16,6 +16,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256`, JUnit report and Security reports into the Generic package registry, and the GitLab Release linking them |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
+| `ci/bin/host-test`, `ci/bin/coverage-floor-base`, `ci/gitlab/host-test.yml`, `.github/workflows/host-test.yml` | Test job of a host app (thecore#55): the same SimpleCov setup, a required floor in `.coverage-floor.yml` that is never lowered, see "Host apps: test job and coverage floor" |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
 | `ci/bin/practices` | Practices job (ADR 0020), ATOMs and host apps: the reloadable classes check of the pinned thecore_generators |
 | `ci/gitlab/npm-scope.yml`, `ci/bin/npm-scope`, `ci/scripts/npm_scope_check.rb` | npm scope job of a frontend (GitLab only, Odoo 7904): every `@dev/*` package comes from `devops.bancolini.com`, see "npm scope" |
@@ -76,6 +77,52 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
 SimpleCov on top of the ATOM's Gemfile and fails below the floor in `.coverage-floor.yml`
 (`line:` / `branch:` percentages) when the ATOM commits one.
+
+## Host apps: test job and coverage floor (thecore#55)
+
+A host app runs its suite with the ATOMs' coverage setup and a blocking floor, from the line's own
+test job instead of one of its own:
+
+```yaml
+# GitLab, .gitlab-ci.yml (next to ci/gitlab/host-security.yml)
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-test.yml
+```
+
+```yaml
+# GitHub, a job of the host's workflow
+jobs:
+  test:
+    uses: gabrieletassoni/thecore/.github/workflows/host-test.yml@atom-ci/v3
+```
+
+`ci/bin/host-test` (`atom-ci-host-test` on GitLab, stage `test`, every branch pipeline; job `test`
+of the GitHub workflow) runs `bin/rails db:prepare` and `bin/rails test` on the line's Postgres
+(`PG*` variables, so the host's `config/database.yml` test entry reads them, and no
+`DATABASE_URL`), with SimpleCov added on top of the host's Gemfile (`Gemfile.atom-ci`, its lock
+seeded from the committed `Gemfile.lock`; the host's own files are never written) and started by
+`ci/coverage/start.rb` in every process, `{app,lib}/**/*.rb`, line + branch. It is red when:
+
+- the suite fails;
+- line or branch coverage is below the floor in `.coverage-floor.yml`;
+- `.coverage-floor.yml` is missing or lacks `line:` or `branch:`: the job prints the measured values
+  to commit;
+- a floor is lower than on the base commit, or gone (the file deleted, a key dropped). The base
+  (`ci/bin/coverage-floor-base`, fetched when the shallow checkout lacks it) is the merge request's
+  diff base or the pull request's base, else the commit before the push, else the default branch
+  (a new branch, a schedule); a base without the file is the adoption. No base found is red too: the
+  check never passes unrun.
+
+A floor is raised by hand, in its own commit or with the change that earns it, never lowered. A
+suite that needs more than Postgres (another service, a Node build) extends `atom-ci-host-test` in
+the host's file; on GitHub such a host runs `ci/bin/host-test` from a job of its own with the
+workflow's environment (`PG*`, `ATOM_CI_FLOOR_BASE`, `ATOM_CI_DEFAULT_BRANCH`).
+
+Adoption is one change to the line (this job), then one sweep across host apps: each host includes
+the file (or calls the workflow), drops its own test job (a GitLab `build` with its own `needs` lists
+`atom-ci-host-test` instead), runs the job once and commits `.coverage-floor.yml` with the values it
+printed. New host apps get it from the generators from their first commit.
 
 ## Gem SBOM
 
@@ -235,7 +282,8 @@ It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Pract
 and Secret Detection (blocking) templates (the host drops its own includes of them and any `SAST_DISABLED` /
 `SECRET_DETECTION_DISABLED` on schedules), `atom-ci-security-summary` and, at nightly,
 `atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` job as optional).
-Nothing else: the host keeps its tests, `sbom`, `licences`, build, release and deploy jobs. The
+Nothing else: the host keeps its `sbom`, `licences`, build, release and deploy jobs, and its tests
+run in `atom-ci-host-test` (see "Host apps: test job and coverage floor"). The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
 the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices` and `secret_detection`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
 an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
