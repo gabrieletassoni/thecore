@@ -73,23 +73,36 @@ class PracticesJobTest < Minitest::Test
   end
 end
 
-# The job in the two GitLab templates and the GitHub workflow: same script, report-only until every
-# ATOM and host app is clean.
+# The job in the two GitLab templates and the GitHub workflow: same script, blocking (every
+# ATOM and host app is clean since private ticket 7868), and nothing is published while it is red.
 class PracticesTemplatesTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
 
-  def test_both_gitlab_templates_run_it_report_only_at_every_branch_pipeline
+  def test_both_gitlab_templates_run_it_blocking_at_every_branch_pipeline
     { "atom-ci.yml" => ".atom-ci", "host-security.yml" => ".atom-ci-host" }.each do |file, base|
       job = YAML.safe_load_file(File.join(ROOT, "ci/gitlab", file)).fetch("atom-ci-practices")
-      assert_equal [base, "test", [".atom-ci/ci/bin/practices"], true],
-                   job.values_at("extends", "stage", "script", "allow_failure"), file
+      assert_equal [base, "test", [".atom-ci/ci/bin/practices"]], job.values_at("extends", "stage", "script"), file
+      refute job.key?("allow_failure"), file
       refute job.key?("rules"), "#{file}: the base's rules, every branch pipeline"
     end
   end
 
-  def test_the_github_workflow_runs_it_report_only
-    job = YAML.safe_load_file(File.join(ROOT, ".github/workflows/atom-ci.yml"), aliases: true).fetch("jobs").fetch("practices")
+  def test_the_github_workflow_runs_it_blocking
+    job = github_jobs.fetch("practices")
     step = job.fetch("steps").find { |s| s["run"] == ".atom-ci/ci/bin/practices" }
-    assert step["continue-on-error"]
+    refute step.key?("continue-on-error")
+    refute job.key?("continue-on-error")
+  end
+
+  def test_a_gem_is_published_only_when_it_is_green
+    gitlab = YAML.safe_load_file(File.join(ROOT, "ci/gitlab/atom-ci.yml"))
+    assert_includes gitlab.fetch("atom-ci-publish").fetch("needs"), "atom-ci-practices"
+    assert_includes github_jobs.fetch("publish").fetch("needs"), "practices"
+  end
+
+  private
+
+  def github_jobs
+    YAML.safe_load_file(File.join(ROOT, ".github/workflows/atom-ci.yml"), aliases: true).fetch("jobs")
   end
 end

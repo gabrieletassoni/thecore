@@ -249,7 +249,8 @@ stored) and `ci/bin/gitlab-release release`, so the GitLab Release links every f
 `to_prepare` ([ADR 0020](https://github.com/gabrieletassoni/thecore/blob/master/docs/adr/0020-reloadable-classes-are-extended-in-to-prepare.md)).
 It runs the check of `thecore_generators` at `ATOM_CI_THECORE_GENERATORS_VERSION`, alone: the repo
 needs neither the gem nor a bundle. ATOMs and host apps have it at every moment
-(`atom-ci-practices`, GitHub `practices`). Report-only until every repo is clean.
+(`atom-ci-practices`, GitHub `practices`). It blocks: no gem is published and no image is
+built while it is red.
 
 ## Trivy pin
 
