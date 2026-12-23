@@ -1,0 +1,49 @@
+# ATOM CI line atom-ci/v3, GitLab: the npm scope check of a frontend (private ticket 7904), alone, without the
+# line's other jobs: the packages of the private scope come only from the scope's own registry.
+#
+# The frontend's .gitlab-ci.yml includes ci/versions.yml (only variables: the job image) and this
+# file from the same ref, and declares a `test` stage before its build:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/npm-scope.yml
+#   stages: [test, build, deploy]
+#
+# A build or deploy job with its own `needs` must list atom-ci-npm-scope, or it doesn't wait for it.
+#
+# atom-ci-npm-scope runs ci/bin/npm-scope on the files of the commit (package.json, the lockfile,
+# .npmrc): no npm install, no token. Blocking in every pipeline: merge request, push, nightly, tag.
+# To change the scope or its host, in the frontend's `variables:` ATOM_CI_NPM_SCOPE (@dev) and
+# ATOM_CI_NPM_HOST (devops.bancolini.com); their defaults are in the script, because a value set on
+# the job would win over the frontend's.
+
+atom-ci-npm-scope:
+  stage: test
+  image: $ATOM_CI_JOB_IMAGE
+  needs: []
+  cache: []
+  # Without `if`: merge requests too, which a job without rules skips.
+  rules:
+    - when: on_success
+  # One automatic retry on infrastructure failures only (thecore ADR 0018 "Timing").
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - runner_external_dependency_failure
+      - api_failure
+      - scheduler_failure
+      - stuck_pending_with_matching_runners
+      - server_timeout_running
+  # The line's scripts at the ref this file was included from.
+  before_script:
+    - |
+      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/gabrieletassoni/thecore/(.+)/ci/gitlab/npm-scope\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
+      if [ -z "$ref" ]; then echo "No ci/gitlab/npm-scope.yml include found in ${CI_CONFIG_PATH:-.gitlab-ci.yml}"; exit 1; fi
+      echo "ATOM CI line ref: $ref"
+      rm -rf .atom-ci
+      git init --quiet .atom-ci
+      git -C .atom-ci fetch --quiet --depth 1 https://github.com/gabrieletassoni/thecore.git "$ref"
+      git -C .atom-ci checkout --quiet FETCH_HEAD
+  script:
+    - .atom-ci/ci/bin/npm-scope
