@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Practices job of the ATOM CI line, identical on GitHub and GitLab, for ATOMs and host apps
+# (thecore ADR 0020): no reloadable class is extended from `after_initialize`.
+#
+# Runs the check of thecore_generators, at the version pinned in ci/versions.yml, as a file on its
+# own: the gem is installed without its dependencies in a private gem home, and the repo's bundle is
+# neither read nor installed. Exit 0 clean, 1 violations (listed), 2 sources that can't be read,
+# 3 the pinned gem can't be installed.
+set -euo pipefail
+line_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+
+# GitLab gets the pin from the included ci/versions.yml; GitHub reads it here.
+eval "$("$line_dir/ci/bin/versions-to-output" | sed -nE 's/^(ATOM_CI_THECORE_GENERATORS_VERSION)=(.*)$/: "${\1:=\2}"/p')"
+
+export GEM_HOME="$PWD/.atom-ci/practices-gems" GEM_PATH="$PWD/.atom-ci/practices-gems"
+unset BUNDLE_GEMFILE
+if ! gem install --no-document --quiet --ignore-dependencies --clear-sources --source https://rubygems.org \
+  "thecore_generators:$ATOM_CI_THECORE_GENERATORS_VERSION"; then
+  echo "thecore_generators $ATOM_CI_THECORE_GENERATORS_VERSION could not be installed: nothing was checked." >&2
+  exit 3
+fi
+ruby "$GEM_HOME/gems/thecore_generators-$ATOM_CI_THECORE_GENERATORS_VERSION/lib/thecore_generators/reloadable_extensions.rb" .
