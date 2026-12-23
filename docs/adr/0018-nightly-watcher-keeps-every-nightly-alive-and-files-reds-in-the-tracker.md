@@ -51,3 +51,9 @@ The decision tied every signal to one maintainer: the watcher's own schedule was
 - **"Nightly red" items.** Each is still assigned to one person, the maintainer on duty, always a member of the CRA team, so the item has an owner. The list follows every Odoo item, so each opening, comment and closing reaches the whole team. Who is on duty, the order of succession, and the steps when a member leaves live in the watcher's private README, with the list's address.
 - **Watching the watcher.** The original section said the watcher's schedule is the maintainer's, so that their mail is the signal. That is replaced by the points above: the bot owns the schedule and the list gets the mail. A dead schedule is still caught only through its owner; with a bot as owner, that means through the bot's expiry, which fails the watcher for 30 days before.
 - **Out of scope.** The base ATOMs and the watcher's GitHub token belong to the maintainer's personal GitHub account; where they move is a governance decision taken separately. The Google Chat space that already receives the watcher's pipelines through an inherited integration remains a side signal, like platform mail before it.
+
+## Amendment 2026-12-23: a repo can have its own assignee
+
+A "Nightly red" item goes to the person who can fix it. An inventory entry can name its own Odoo assignee, and the watcher gives the repo's new items to them instead of the maintainer on duty. The frontends use it, with the main developer of each. The maintainer stays the owner of every other repo's reds, and the CRA team's list follows every Odoo item as before. A reopened item keeps whoever has it, since it may have been handed over by hand.
+
+An assignee who is no longer an active user fails the watcher, like the maintainer, so the reds of a repo never go to someone who left. Who the assignees are is in the watcher's private inventory.
