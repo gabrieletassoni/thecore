@@ -36,8 +36,15 @@ class NpmScopeCheck
   def manifest_uses_scope?
     raise Unreadable, "No package.json in the commit" unless committed("package.json")
 
-    manifest = parse("package.json")
-    DEPENDENCY_KEYS.any? { |key| mentions_scope?(manifest[key]) }
+    manifests.any? { |manifest| DEPENDENCY_KEYS.any? { |key| mentions_scope?(manifest[key]) } }
+  end
+
+  # The root's and, in a repo with workspaces, theirs: any committed package.json counts.
+  def manifests
+    root = parse("package.json")
+    return [root] unless root["workspaces"]
+
+    [root] + git("ls-tree", "-r", "-z", "--name-only", "HEAD").to_s.split("\0").grep(%r{/package\.json\z}).map { |file| parse(file) }
   end
 
   # As a name, or behind an alias ("npm:@dev/alpha@^3"); overrides are nested.
@@ -55,17 +62,18 @@ class NpmScopeCheck
 
   def lock = @lock ||= lockfile ? parse(lockfile) : {}
 
-  def lockfile_mentions_scope? = scoped_entries.any? || (old_lockfile? && committed(lockfile).include?("\"#{@scope}/"))
+  def lockfile_mentions_scope? = scoped_entries.any? || (old_lockfile? && mentions_scope?(lock["dependencies"]))
 
   # lockfileVersion 1 (npm 6): no `packages`, and npm 7+ rewrites it.
   def old_lockfile? = !lockfile.nil? && !lock.key?("packages")
 
-  # An installed package (under node_modules/) whose installed name or real name (an alias keeps it
-  # in `name`) is in the scope. The repo itself, its workspaces and links to local folders are not fetched.
+  # An installed package (under node_modules/) whose installed name, real name (an alias keeps it in
+  # `name`) or registry URL is in the scope. The repo itself, its workspaces and links to local folders are not fetched.
   def scoped?(path, entry)
     return false if entry["link"] || !path.include?("node_modules/")
 
-    [path.split("node_modules/").last, entry["name"].to_s].any? { |name| name.start_with?("#{@scope}/") }
+    [path.split("node_modules/").last, entry["name"].to_s].any? { |name| name.start_with?("#{@scope}/") } ||
+      entry["resolved"].to_s.match?(%r{/(@|%40)#{Regexp.escape(@scope.delete_prefix('@'))}(/|%2f)}i)
   end
 
   def lockfile_violations
@@ -88,7 +96,7 @@ class NpmScopeCheck
     if entry["resolved"].to_s.empty?
       found << "#{name} has no `resolved`: the lockfile doesn't say where it comes from. #{fix}"
     elsif !ours?(entry["resolved"])
-      found << "#{name} comes from #{entry['resolved']}, not from https://#{@host}/. #{fix}"
+      found << "#{name} comes from #{without_credentials(entry['resolved'])}, not from https://#{@host}/. #{fix}"
     end
     found << "#{name} has no `integrity`: npm can't tell if the package was changed. #{fix}" if entry["integrity"].to_s.empty?
     found
@@ -103,16 +111,22 @@ class NpmScopeCheck
     # Only the host: a registry URL can hold credentials.
     state = if committed(".npmrc").nil? then "is not committed"
             elsif registry.nil? then "has no #{@scope}:registry line"
-            else "sends #{@scope}/* to #{host_of(registry) || 'something that is not a URL'}, not to https://#{@host}/"
+            else "doesn't clearly send #{@scope}/* to https://#{@host}/ (#{host_of(registry) || 'no valid URL, a [section] or a quoted key'})"
             end
     [".npmrc #{state}. Commit it with this line, and never a token (yours goes in ~/.npmrc):\n" \
      "    #{@scope}:registry=https://#{@host}/api/v4/packages/npm/"]
   end
 
-  # The last line wins, as in npm; lines starting with ; or # are comments.
+  # The registry of the scope's line; nil without one, "" when the file has syntax npm reads in its
+  # own way (sections, quoted keys, arrays, a key without value) or lines that disagree: not trusted.
   def npmrc_registry
-    committed(".npmrc").lines.filter_map { |line| line[/\A\s*#{Regexp.escape(@scope)}:registry\s*=(.*)/, 1] }
-                       .last&.strip&.delete_prefix('"')&.delete_suffix('"')
+    lines = committed(".npmrc").lines.map(&:strip).reject { |line| line.empty? || line.start_with?(";", "#") }
+    return "" if lines.any? { |line| line.start_with?("[", '"', "'") }
+
+    values = lines.select { |line| line.start_with?("#{@scope}:registry") }.map do |line|
+      line[/\A#{Regexp.escape(@scope)}:registry\s*=([^;#]*)/, 1].to_s.strip.gsub(/\A(["'])(.*)\1\z/, '\2')
+    end
+    values.find { |value| !ours?(value) } || values.last
   end
 
   # --- common ---
@@ -125,6 +139,8 @@ class NpmScopeCheck
     nil
   end
 
+  def without_credentials(url) = url.sub(%r{//[^/]*@}, "//***@")
+
   def parse(file)
     JSON.parse(committed(file))
   rescue JSON::ParserError
@@ -135,9 +151,14 @@ class NpmScopeCheck
   def committed(file)
     @committed ||= {}
     @committed.fetch(file) do
-      content, _err, status = Open3.capture3("git", "-c", "safe.directory=*", "show", "HEAD:./#{file}")
-      @committed[file] = status.success? ? content.force_encoding(Encoding::UTF_8) : nil
+      @committed[file] = git("show", "HEAD:./#{file}")
     end
+  end
+
+  # Its output, nil when it fails.
+  def git(*args)
+    content, _err, status = Open3.capture3("git", "-c", "safe.directory=*", *args)
+    content.force_encoding(Encoding::UTF_8) if status.success?
   end
 end
 

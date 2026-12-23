@@ -284,14 +284,15 @@ lockfile) it is red if:
   package, its workspaces and links to local folders are not checked;
 - there is no `package-lock.json` (or `npm-shrinkwrap.json`), or it is one of npm 6
   (`lockfileVersion` 1), which it doesn't read;
-- the committed `.npmrc` doesn't bind the scope to the registry. That file holds only this line,
-  never a token (each developer's goes in `~/.npmrc`; a CI job writes its own):
+- the committed `.npmrc` doesn't bind the scope to the registry, or has syntax npm reads in its own way
+  (sections, quoted keys). It never holds a token (each developer's goes in `~/.npmrc`; a CI job
+  writes its own). The line:
 
       @dev:registry=https://devops.bancolini.com/api/v4/packages/npm/
 
 `package.json` missing or a file that is not JSON is exit 2: nothing was checked. The scope and the
 host are the variables `ATOM_CI_NPM_SCOPE` (`@dev`) and `ATOM_CI_NPM_HOST` (`devops.bancolini.com`).
-A build or deploy job with its own `needs` must list `atom-ci-npm-scope`. Before a frontend gets a
+A build or deploy job whose `needs` skip the `test` stage must list `atom-ci-npm-scope`. Before a frontend gets a
 pipeline schedule, its build and deploy jobs must exclude schedules: `only: changes` is always true there.
 
 Adoption is tracked in private ticket 7904.
