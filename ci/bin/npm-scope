@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# npm scope job of the ATOM CI line (GitLab frontends, Odoo 7904): every package of our npm scope
+# comes from our registry. Reads package.json, the lockfile and .npmrc as committed in HEAD, never
+# the working tree; no npm, no network, no token. Run in the root of the frontend's repo.
+#
+#   ATOM_CI_NPM_SCOPE   the internal scope (default @dev)
+#   ATOM_CI_NPM_HOST    the host of its registry (default devops.bancolini.com)
+#
+# Exit 0 clean, 1 violations (listed), 2 files that can't be read: nothing was checked.
+set -euo pipefail
+exec ruby "$(cd "$(dirname "$0")/.." && pwd)/scripts/npm_scope_check.rb"

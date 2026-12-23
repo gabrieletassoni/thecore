@@ -18,6 +18,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
 | `ci/bin/practices` | Practices job (ADR 0020), ATOMs and host apps: the reloadable classes check of the pinned thecore_generators |
+| `ci/gitlab/npm-scope.yml`, `ci/bin/npm-scope`, `ci/scripts/npm_scope_check.rb` | npm scope job of a frontend (GitLab only, Odoo 7904): every `@dev/*` package comes from `devops.bancolini.com`, see "npm scope" |
 | `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
 | `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
 | `ci/bin/installation-rescan`, `ci/scripts/installation_rescan.rb` | Installer nightly: re-scan of the latest release's Installation SBOM and its verdict (ADR 0016, Odoo 7554), see "Installer CI" |
@@ -260,6 +261,40 @@ It runs the check of `thecore_generators` at `ATOM_CI_THECORE_GENERATORS_VERSION
 needs neither the gem nor a bundle. ATOMs and host apps have it at every moment
 (`atom-ci-practices`, GitHub `practices`). It blocks: no gem is published and no image is
 built while it is red.
+
+## npm scope (frontends, Odoo 7904)
+
+Checks that the packages of a frontend's private npm scope come only from the scope's own registry.
+A frontend gets it alone, without the line's other jobs:
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/npm-scope.yml
+stages: [test, build, deploy] # `test` before the build
+```
+
+`atom-ci-npm-scope` (stage `test`, blocking in every pipeline: merge request, push, nightly, tag) runs
+`ci/bin/npm-scope` on the files of the commit, not of the working tree: no `npm install`, no token.
+When the repo uses the scope (in `package.json`, aliases and `overrides` included, or anywhere in the
+lockfile) it is red if:
+
+- an installed `@dev/*` package of the lockfile, transitive ones included, has a `resolved` that is
+  not `https://devops.bancolini.com/...`, or has no `resolved` or no `integrity`. The repo's own
+  package, its workspaces and links to local folders are not checked;
+- there is no `package-lock.json` (or `npm-shrinkwrap.json`), or it is one of npm 6
+  (`lockfileVersion` 1), which it doesn't read;
+- the committed `.npmrc` doesn't bind the scope to the registry. That file holds only this line,
+  never a token (each developer's goes in `~/.npmrc`; a CI job writes its own):
+
+      @dev:registry=https://devops.bancolini.com/api/v4/packages/npm/
+
+`package.json` missing or a file that is not JSON is exit 2: nothing was checked. The scope and the
+host are the variables `ATOM_CI_NPM_SCOPE` (`@dev`) and `ATOM_CI_NPM_HOST` (`devops.bancolini.com`).
+A build or deploy job with its own `needs` must list `atom-ci-npm-scope`. Before a frontend gets a
+pipeline schedule, its build and deploy jobs must exclude schedules: `only: changes` is always true there.
+
+Adoption is tracked in Odoo 7904.
 
 ## Trivy pin
 
