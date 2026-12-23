@@ -16,6 +16,7 @@
 #                                     and nightly; at release and nightly the tools' native JSON in
 #                                     security-reports/ (artifact)
 #   atom-ci-practices                 ci/bin/practices (ADR 0020), blocking
+#   atom-ci-pins                      ci/bin/pins (thecore#54): ATOMs pinned one way, blocking
 #   secret_detection                  GitLab template, blocking on any finding (private ticket 7825)
 #   semgrep-sast                      GitLab template, report-only (allow_failure); both keep their JSON
 #                                     reports as artifacts
@@ -84,6 +85,14 @@ atom-ci-practices:
   needs: []
   script:
     - .atom-ci/ci/bin/practices
+
+# Pin check (thecore#54): ATOMs pinned one way in the Gemfile. Blocking.
+atom-ci-pins:
+  extends: .atom-ci-host
+  stage: test
+  needs: []
+  script:
+    - .atom-ci/ci/bin/pins
 
 # Scanners (GitLab templates; on CE they exit 0 whatever they find): SAST only reports, Secret
 # Detection blocks. Template jobs keep their own `extends`: the shared rules come in by !reference. Every branch pipeline, the
