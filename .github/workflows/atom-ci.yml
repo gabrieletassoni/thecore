@@ -332,7 +332,8 @@ jobs:
 
       - name: Check if version already exists
         run: |
-          version=$(grep -oP 'VERSION = "\K[^"]+' lib/*/version.rb)
+          # Either quote style: rubocop may rewrite version.rb with single quotes.
+          version=$(grep -oP "VERSION = [\"']\K[^\"']+" lib/*/version.rb)
           echo "version=$version" >> "$GITHUB_ENV"
           if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
             echo "Version $version already exists"
