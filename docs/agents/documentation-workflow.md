@@ -38,13 +38,6 @@ thecore/
 │   ├── script/security_summary.rb # Lists GitLab CE SAST/Secret Detection findings; tested by test/script/security_summary_test.rb
 │   ├── test/application_system_test_case.rb, test/system/sign_in_test.rb # On-demand system tests (ADR 0010)
 │   ├── sample_swagger.json       # Full OpenAPI/Swagger spec example
-│   ├── devcontainer/             # Sample DevContainer configuration
-│   │   ├── devcontainer.json
-│   │   ├── docker-compose.yml    # app, db (PostgreSQL 15), redis, selenium and ldap services
-│   │   ├── Dockerfile            # References gabrieletassoni/vscode-devcontainers-thecore:3
-│   │   ├── create-db-user.sql
-│   │   ├── ldap-users.ldif       # The `ldap` service's test user (ADR 0010)
-│   │   └── backend.code-workspace
 │   └── insomnia/
 │       └── ApiV2Tests.json       # Insomnia API test collection
 ├── .claude-plugin/marketplace.json # Claude Code plugin marketplace "thecore"

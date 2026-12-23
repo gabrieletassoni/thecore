@@ -10,3 +10,7 @@ The script is the same file, byte for byte, as `thecore_devcontainer`'s canonica
 
 - `group_add` is applied when the container is created: after Docker is reinstalled on the host with a different gid, the container must be rebuilt.
 - The App template now fetches ten `.devcontainer/*` files instead of eight.
+
+## Amendment 2026-12-23: no devcontainer in the samples (thecore#56)
+
+`samples/devcontainer/`, named above, is deleted: the Thecore Workspace's devcontainer in `thecore_devcontainer` is the only one (ADR 0005, amendment of the same date). The samples copy described here survives only in the `samples-<date>` tags released App templates pin.

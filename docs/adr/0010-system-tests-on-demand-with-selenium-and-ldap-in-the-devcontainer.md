@@ -22,3 +22,7 @@ System tests run **on demand** (`bin/rails test:system`), as an acceptance check
 
 - Every devcontainer created from the samples runs Selenium and OpenLDAP. Containers are created when the devcontainer is (re)built.
 - `osixia/openldap` hasn't been updated since 2021. It's a test fixture only, never a production LDAP; replace it if it stops working.
+
+## Amendment 2026-12-23: no devcontainer in the samples (thecore#56)
+
+`samples/devcontainer/`, named above, is deleted: the Thecore Workspace's devcontainer in `thecore_devcontainer` is the only one (ADR 0005, amendment of the same date). The samples copy described here survives only in the `samples-<date>` tags released App templates pin.
