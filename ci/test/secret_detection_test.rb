@@ -16,8 +16,8 @@ class SecretDetectionTest < Minitest::Test
   FINDING = { "category" => "secret_detection", "name" => "GitLab personal access token",
               "raw_source_code_extract" => VALUE, "location" => { "file" => "config/app.yml", "start_line" => 3 } }.freeze
 
-  def job(template)
-    YAML.safe_load(File.read(File.expand_path("../gitlab/#{template}", __dir__))).fetch("secret_detection")
+  def job(template, name = "secret_detection")
+    YAML.safe_load(File.read(File.expand_path("../gitlab/#{template}", __dir__))).fetch(name)
   end
 
   # Runs the job's script; report: the analyzer's JSON, nil when it writes none.
@@ -30,6 +30,10 @@ class SecretDetectionTest < Minitest::Test
       out, status = Open3.capture2e("sh", "-e", "-c", script, chdir: dir)
       return [out, status.exitstatus]
     end
+  end
+
+  def test_the_two_templates_run_the_same_script
+    assert_equal(*TEMPLATES.map { |template| job(template)["script"] })
   end
 
   TEMPLATES.each do |template|
@@ -64,6 +68,12 @@ class SecretDetectionTest < Minitest::Test
       _, code = scan(template, '{"vulnerabilities":[]}', analyzer_exit: 3)
 
       refute_equal 0, code
+    end
+
+    # A red secret_detection must not skip the job its message sends to.
+    define_method("test_#{name}_the_summary_runs_after_a_red_scan") do
+      assert_equal [{ "if" => "$CI_COMMIT_TAG", "when" => "never" }, { "if" => "$CI_COMMIT_BRANCH", "when" => "always" }],
+                   job(template, "atom-ci-security-summary")["rules"]
     end
 
     define_method("test_#{name}_blocks_and_keeps_its_report_when_red") do
