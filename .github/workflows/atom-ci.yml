@@ -4,7 +4,7 @@
 #
 # Called by an ATOM's thin caller at every CI moment:
 #   - push / pull request: lint + test + sbom + security (brakeman blocks, bundler-audit reports)
-#     + practices (ADR 0020) + licences;
+#     + practices (ADR 0020) + pins (thecore#54) + licences;
 #   - release (push to release/3): lint + test + sbom + security + licences, then publish only if every job is green, with
 #     the SBOM, the JUnit report and the Security reports (brakeman, bundler-audit, licences;
 #     thecore#53) attached to the GitHub release, created as a draft before the gem is pushed and
@@ -225,6 +225,24 @@ jobs:
       - name: Reloadable classes
         run: .atom-ci/ci/bin/practices
 
+  # Pin check (thecore#54): ATOMs pinned one way in the Gemfile and gemspecs. Blocking.
+  pins:
+    name: Pins
+    needs: versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+      - name: ATOM pins
+        run: .atom-ci/ci/bin/pins
+
   # Licence gate (ADR 0015) at every moment, on the SBOM above: runtime gems against ci/licences.yml
   # and the repo's .licence-exceptions.yml. Blocks (and so blocks publishing) only when the caller
   # sets `licence-gate: blocking`; report-only by default.
@@ -300,7 +318,7 @@ jobs:
   # job never publishes. A version whose tag exists was published before: skipped, not failed.
   publish:
     name: Publish + Tag
-    needs: [versions, lint, test, sbom, security, practices, licences]
+    needs: [versions, lint, test, sbom, security, practices, pins, licences]
     if: github.event_name == 'push' && github.ref == 'refs/heads/release/3'
     runs-on: ubuntu-latest
     permissions:
