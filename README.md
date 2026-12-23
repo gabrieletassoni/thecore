@@ -6,8 +6,8 @@ the line's files; documentation, ADRs and samples live on `master`.
 | File | What it is |
 | --- | --- |
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security` + `practices`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
-| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
-| `ci/gitlab/host-security.yml` | The security jobs sized for a host app (Odoo 7553): `atom-ci-security`, `atom-ci-practices`, report-only SAST / Secret Detection, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
+| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus Secret Detection (blocking), report-only SAST and `atom-ci-security-summary` |
+| `ci/gitlab/host-security.yml` | The security jobs sized for a host app (Odoo 7553): `atom-ci-security`, `atom-ci-practices`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -177,10 +177,19 @@ ignore:
   - CVE-2026-1234 # expires 2027-03-31: fixed only in rack 4, our floor is rack 3
 ```
 
-Report-only, never blocking: on GitLab, the SAST + Secret Detection templates (included by
-`ci/gitlab/atom-ci.yml`, every branch pipeline, the nightly included) allow failure, with
+Secret Detection blocks (Odoo 7825): on GitLab, `secret_detection` (GitLab's template, every branch
+pipeline, the nightly included) is red when it finds a secret or writes no report, so no gem is
+published and no image is built. On push it scans only the pushed commits, at nightly the files as
+they are: secrets already in the older history never block. `atom-ci-security-summary` lists file
+and line; no log prints the value. A real secret is replaced where it is used, because it stays in
+the history, then taken out of the file: the next push, which no longer scans that commit, is green
+again. A false positive is accepted one by one, with `gitleaks:allow` and the reason in a comment
+at the end of its line; a file that can't hold comments goes in the job's
+`SECRET_DETECTION_EXCLUDED_PATHS`, with a comment there.
+
+Report-only, never blocking: GitLab's SAST template, at the same moments, allows failure, with
 `atom-ci-security-summary` turning orange on findings; `atom-ci-publish` and the nightly collector
-list them in `needs` only as optional jobs, to get their reports, so they never hold anything back.
+list it in `needs` only as an optional job, to get its report.
 GitHub ATOMs have no SAST or Secret Detection job and no such files: CodeQL is the repository's
 code scanning default setup (a repo setting, not a job of this line), and the Nightly watcher reads
 the repository's code scanning and secret scanning alerts instead. An ATOM turns the line on only
@@ -204,7 +213,7 @@ days), the day's findings for the finding register.
 At release, publish runs `ci/bin/security-reports`, which adds the other check results of the same
 pipeline in their own format: `licences.txt` (the licence job's `licences/report.txt`) and, on
 GitLab, `gl-sast-report.json` and `gl-secret-detection-report.json` (`atom-ci-publish` needs
-`semgrep-sast` and `secret_detection` as optional jobs, for their reports only). A check that did
+`semgrep-sast` and `secret_detection` as optional jobs, for their reports). A check that did
 not run is left out. Then they are kept forever with the version, next to the SBOM and JUnit report
 (see Gem SBOM): GitLab package `security-reports`, GitHub release assets, both stored before the
 gem is pushed, so a failed upload stops the release.
@@ -221,13 +230,13 @@ include:
   - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
 ```
 
-It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), the SAST and Secret Detection templates
-(report-only; the host drops its own includes of them and any `SAST_DISABLED` /
+It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), the SAST (report-only)
+and Secret Detection (blocking) templates (the host drops its own includes of them and any `SAST_DISABLED` /
 `SECRET_DETECTION_DISABLED` on schedules), `atom-ci-security-summary` and, at nightly,
 `atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` job as optional).
 Nothing else: the host keeps its tests, `sbom`, `licences`, build, release and deploy jobs. The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
-the image. A `build` with its own `needs` must list `atom-ci-security` and `atom-ci-practices`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
+the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices` and `secret_detection`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
 an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
 `bundle lock` resolves against the host's gem servers: the `BUNDLE_*` credentials its build uses
 must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and

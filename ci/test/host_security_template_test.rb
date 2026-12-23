@@ -97,11 +97,12 @@ class HostSecurityTemplateTest < Minitest::Test
     assert_equal ["security-reports/"], security.dig("artifacts", "paths")
   end
 
-  def test_sast_and_secret_detection_report_only_and_skip_host_build_output
-    %w[semgrep-sast secret_detection].each do |name|
+  # secret_detection's gate: ci/test/secret_detection_test.rb.
+  def test_sast_reports_only_secret_detection_blocks_and_both_skip_host_build_output
+    { "semgrep-sast" => true, "secret_detection" => false }.each do |name, allow_failure|
       scanner = job(name)
 
-      assert_equal ["test", [], true], [scanner["stage"], scanner["needs"], scanner["allow_failure"]], name
+      assert_equal ["test", [], allow_failure], [scanner["stage"], scanner["needs"], scanner["allow_failure"]], name
       refute runs_on_tags?(name), name
     end
     sast_excluded = job("semgrep-sast").dig("variables", "SAST_EXCLUDED_PATHS").split(/,\s*/)
