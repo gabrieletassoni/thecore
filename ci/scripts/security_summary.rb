@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
-# Report-only summary of GitLab CE's SAST and Secret Detection reports (ATOM CI line, job
-# atom-ci-security-summary, allow_failure). On CE those scanners stay green whatever they find and
+# Summary of GitLab CE's SAST and Secret Detection reports (ATOM CI line, job
+# atom-ci-security-summary, allow_failure). On CE those scanners exit 0 whatever they find and
 # there is no Security Dashboard: this lists the findings and exits 1 when there are any, or when a
-# report is missing, so the job turns orange. It never blocks publishing (thecore#26).
+# report is missing, so the job turns orange. It never blocks publishing (thecore#26):
+# secret_detection does, on its own.
 #
 #   ruby security_summary.rb gl-sast-report.json gl-secret-detection-report.json
 require "json"
