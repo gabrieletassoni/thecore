@@ -141,7 +141,7 @@ class HostSecurityTemplateTest < Minitest::Test
   # A host keeps its own lint, tests, SBOM, licences, build and release: the template adds only
   # security jobs, in stages every host has.
   def test_the_template_adds_only_security_jobs
-    assert_equal %w[atom-ci-nightly-security-reports atom-ci-security atom-ci-security-summary secret_detection semgrep-sast],
+    assert_equal %w[atom-ci-nightly-security-reports atom-ci-practices atom-ci-security atom-ci-security-summary secret_detection semgrep-sast],
                  jobs.keys.sort
     assert_empty(jobs.keys.map { |name| job(name)["stage"] } - ["test", ".post"])
     refute_includes template.keys, "stages"

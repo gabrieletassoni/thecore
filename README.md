@@ -5,8 +5,8 @@ the line's files; documentation, ADRs and samples live on `master`.
 
 | File | What it is |
 | --- | --- |
-| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
-| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
+| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security` + `practices`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
+| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus report-only SAST / Secret Detection and `atom-ci-security-summary` |
 | `ci/gitlab/host-security.yml` | The security jobs sized for a host app (Odoo 7553): `atom-ci-security`, report-only SAST / Secret Detection, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
@@ -17,6 +17,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
+| `ci/bin/practices` | Practices job (ADR 0020), ATOMs and host apps: the reloadable classes check of the pinned thecore_generators |
 | `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
 | `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
 | `ci/bin/installation-rescan`, `ci/scripts/installation_rescan.rb` | Installer nightly: re-scan of the latest release's Installation SBOM and its verdict (ADR 0016, Odoo 7554), see "Installer CI" |
@@ -67,9 +68,9 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 
 | Moment | GitHub | GitLab | Jobs |
 | --- | --- | --- | --- |
-| Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, licences |
-| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, licences, then publish only if all are green |
-| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
+| Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, licences |
+| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, licences, then publish only if all are green (practices only reports, for now) |
+| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
 SimpleCov on top of the ATOM's Gemfile and fails below the floor in `.coverage-floor.yml`
@@ -220,7 +221,7 @@ include:
   - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
 ```
 
-It brings `atom-ci-security` (`ci/bin/security`), the SAST and Secret Detection templates
+It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), the SAST and Secret Detection templates
 (report-only; the host drops its own includes of them and any `SAST_DISABLED` /
 `SECRET_DETECTION_DISABLED` on schedules), `atom-ci-security-summary` and, at nightly,
 `atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` job as optional).
@@ -240,6 +241,15 @@ the image build writes (image SBOM and Trivy scan). Its release job needs `build
 `atom-ci-security`, `licences` and, as optional jobs, the tests and the two templates, and runs
 `ci/bin/security-reports`, `ci/bin/gitlab-release store` (the image's files; the rest counts as
 stored) and `ci/bin/gitlab-release release`, so the GitLab Release links every file.
+
+## Practices
+
+`ci/bin/practices` fails when a class is extended (`include`, `prepend`, `class_eval`) from an
+`after_initialize` block: the extension is lost at the first development code reload and belongs in
+`to_prepare` ([ADR 0020](https://github.com/gabrieletassoni/thecore/blob/master/docs/adr/0020-reloadable-classes-are-extended-in-to-prepare.md)).
+It runs the check of `thecore_generators` at `ATOM_CI_THECORE_GENERATORS_VERSION`, alone: the repo
+needs neither the gem nor a bundle. ATOMs and host apps have it at every moment
+(`atom-ci-practices`, GitHub `practices`). Report-only until every repo is clean.
 
 ## Trivy pin
 

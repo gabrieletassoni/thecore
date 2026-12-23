@@ -18,6 +18,8 @@ variables:
   # dates come with its release: bump it to get new ones.
   ATOM_CI_BRAKEMAN_VERSION: "8.1.1"
   ATOM_CI_BUNDLER_AUDIT_VERSION: "0.9.3"
+  # The gem whose reloadable classes check the practices job runs (ci/bin/practices, ADR 0020).
+  ATOM_CI_THECORE_GENERATORS_VERSION: "3.23.0"
   # Trivy (ADR 0016): image SBOMs and scans of the image build (thecore_devcontainer) and the installer
   # CI. The image by the digest of its multi-arch index, never by tag alone (thecore#37, after the
   # GHSA-69fq-xp46-6x23 supply-chain compromise); the version is the tag next to it. A bump changes

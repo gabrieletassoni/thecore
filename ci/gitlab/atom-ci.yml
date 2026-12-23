@@ -12,7 +12,7 @@
 #     ATOM_CI_LICENCE_GATE: blocking   # optional, default report-only (ADR 0015)
 #
 # Moments: every branch pipeline (push, web, and the nightly schedule, which the Nightly watcher
-# creates outside the file) runs lint + test + sbom + security + licences; a push to release/3 that changes the version
+# creates outside the file) runs lint + test + sbom + security + practices + licences; a push to release/3 that changes the version
 # also publishes, only if every job is green (needs), with the SBOM, the JUnit report and the
 # Security reports uploaded to the project's Generic package registry and linked from the GitLab
 # Release <version>, the equivalent of the GitHub release (ADR 0016). Security (thecore#26):
@@ -124,6 +124,16 @@ atom-ci-security:
     expire_in: 30 days
     paths:
       - security-reports/
+
+# Practices (ADR 0020): no reloadable class extended from after_initialize. Report-only until every
+# ATOM and host app is clean (Odoo 7868).
+atom-ci-practices:
+  extends: .atom-ci
+  stage: test
+  needs: []
+  allow_failure: true
+  script:
+    - .atom-ci/ci/bin/practices
 
 # Report-only scanners (GitLab templates). On CE they stay green whatever they find; the summary
 # job lists the findings and turns orange (allow_failure). Every branch pipeline, the nightly
