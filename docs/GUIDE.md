@@ -79,7 +79,7 @@ For platform-specific installation instructions see:
 
 ### What the devcontainer contains
 
-A Thecore app's `.devcontainer/` (written by "Setup Devcontainer", [§3.1](#31-setup-the-devcontainer), and replaced with [the `thecore` samples](SETUP_VSCODE.md#reference-samples) by the App template, [§3.2.1](#321-the-app-application-template-rails-new--m)) runs these Docker Compose services:
+A Thecore app's `.devcontainer/` (written by "Setup Devcontainer", [§3.1](#31-setup-the-devcontainer), and replaced with the devcontainer files of [the `thecore` samples tag](SETUP_VSCODE.md#reference-samples) the App template pins, [§3.2.1](#321-the-app-application-template-rails-new--m)) runs these Docker Compose services:
 
 - `app` — the container you work in, built `FROM gabrieletassoni/vscode-devcontainers-thecore:3` and run as user `vscode`. The image (`Dockerfile.dev` in `thecore_devcontainer`) carries Ruby 3.3, Rails `~> 7.2.4`, Bundler, RuboCop, ruby-lsp, foreman, the Docker CLI (the host's Docker socket is bind-mounted, so you can build and run containers from inside), and the Thecore extension's `.vsix` at `/etc/thecore/thecore.vsix`.
 - `db` — PostgreSQL 15 (`postgres:15-bookworm`), with a healthcheck; `DATABASE_URL` points the app at it.
@@ -143,7 +143,7 @@ The "Add a ..." commands and Check Practices work on the ATOM when you right-cli
   .thecore-template-version    ← the extension version that wrote this scaffold
 ```
 
-The files are the extension's bundled templates, which carry the same content as this repository's [`samples/devcontainer/`](SETUP_VSCODE.md#reference-samples). Only two things differ: the project name you typed (the container name, and the database name in `DATABASE_URL`) and the workspace folder, `/workspaces/project/backend` (the samples use `/workspaces/app`).
+The files are the extension's bundled templates, which carry the same content as the devcontainer files of the `samples-<date>` tag the App template pins ([reference samples](SETUP_VSCODE.md#reference-samples): `samples/` on `master` has no devcontainer any more). Only two things differ: the project name you typed (the container name, and the database name in `DATABASE_URL`) and the workspace folder, `/workspaces/project/backend` (the samples use `/workspaces/app`).
 
 - **`initializeCommand`** runs on the host before `docker compose up`. It creates the host paths of the active bind mounts when missing (`~/.claude`, `~/.bundle`, `~/.gem` as directories, `~/.claude.json` as `{}`; an existing file is never touched), so a fresh machine never fails on a missing mount source. Then `heal-stale-containers.sh` removes this project's containers when the network they point at was deleted (a `docker network prune`, a Docker upgrade), so compose recreates them; volumes are kept. Last, `docker-socket-gid.sh` writes the host's `docker.sock` group id to `.devcontainer/.env` (gitignored), and `docker-compose.yml` adds it to the app container with `group_add`, so `docker` works as `vscode` without `sudo` (the socket keeps the host's gid, which rarely matches the image's `docker` group; the fallback is 996). It takes effect when the container is created: rebuild it after reinstalling Docker on the host.
 - **Mounts**: `~/.claude`, `~/.claude.json` (Claude Code's login and plugins), `~/.bundle` and `~/.gem` (gem server credentials) are active. The `gh` and `glab` config mounts are commented out: uncomment the one whose CLI you already logged into on the host, and add its path to `initializeCommand`'s `mkdir -p`. A `gh` token kept in the host's system keyring isn't readable from the container: log in on the host with `gh auth login --insecure-storage` to use it there.
@@ -152,7 +152,7 @@ The files are the extension's bundled templates, which carry the same content as
 **The "scaffold out of date" message.** Every new shell in the dev image runs `thecore-motd.sh`. It reads `.devcontainer/.thecore-template-version` of the app mounted under `/workspaces/*/` or `/workspaces/*/*/` (so both `/workspaces/app` and `/workspaces/project/backend` are found) and compares it with the extension version the image was built with (`/etc/thecore/thecore-version.txt`). When the scaffold is older, it prints a yellow warning suggesting you regenerate `.devcontainer/`. Facts to keep in mind:
 
 - Only "Setup Devcontainer" writes the marker. The App template ([§3.2.1](#321-the-app-application-template-rails-new--m)) rewrites ten of the files with the `thecore` samples but leaves the marker alone: after "Create an App" the marker still holds the version of the extension that ran Step 1, not the origin of the files. An app made with the bare App template, without "Setup Devcontainer", has no marker and never gets the message.
-- To act on the warning, compare your `.devcontainer/` with the current [`samples/devcontainer/`](../samples/devcontainer/) (your app uses the samples' layout after "Create an App") and copy what changed, or move `.devcontainer/` away and run "Setup Devcontainer" again (you get the extension's layout, `/workspaces/project/backend`). Then write the image's version into the marker to silence the message: `cp /etc/thecore/thecore-version.txt .devcontainer/.thecore-template-version`.
+- To act on the warning, compare your `.devcontainer/` with the devcontainer files of the samples tag your App template pins (`THECORE_SAMPLES_REF`; your app uses the samples' layout after "Create an App") and copy what changed, or move `.devcontainer/` away and run "Setup Devcontainer" again (you get the extension's layout, `/workspaces/project/backend`). Then write the image's version into the marker to silence the message: `cp /etc/thecore/thecore-version.txt .devcontainer/.thecore-template-version`.
 
 **Example workflow:**
 
@@ -219,7 +219,7 @@ are one implementation, not two. Missing `--name` exits `1` with a usage error o
 
 ```
 my_app/
-├── .devcontainer/             ← eleven files from samples/devcontainer/ (via the App template),
+├── .devcontainer/             ← eleven files from the pinned samples tag (via the App template),
 │                                 plus "Setup Devcontainer"'s backend.code-workspace and marker
 ├── .github/workflows/         ← ci.yml and security.yml from samples/ (via the App template)
 ├── .gitlab-ci.yml             ← from samples/.gitlab-ci.yml (via the App template)
@@ -374,7 +374,7 @@ Rails' omakase rules; add your own cops to `.rubocop.yml`. `rails plugin new`, w
 
 ```
 myapp/
-├── .devcontainer/                ← eleven files from samples/devcontainer/ (active mounts,
+├── .devcontainer/                ← eleven files from the pinned samples tag (active mounts,
 │                                    gh/glab mounts commented, initializeCommand,
 │                                    postCreateCommand chain)
 ├── .github/workflows/ci.yml      ← from samples/.github/workflows/ci.yml

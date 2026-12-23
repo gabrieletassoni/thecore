@@ -10,7 +10,8 @@ docs/            developer docs (GUIDE, WALKTHROUGH, AUTHENTICATION, REST_API, A
                  GUIDE.html/WALKTHROUGH.html (render the .md in the browser), images/, adr/, agents/
 plugins/        Claude Code plugins of the marketplace in .claude-plugin/ (thecore-skills: behaviour-inventory)
 samples/         files fetched by generated apps/ATOMs: CLAUDE.md, ATOM_CLAUDE.md, AGENTS.md, docs/agents/,
-                 .gitlab-ci.yml, .github/workflows/, script/ + test/, devcontainer/, sample_swagger.json, insomnia/
+                 .gitlab-ci.yml, .github/workflows/, script/ + test/, sample_swagger.json, insomnia/
+                 (no devcontainer: the Workspace's, in thecore_devcontainer, is the only one; thecore#56)
 .github/workflows/pages.yml   deploys docs/ to GitHub Pages on every push to main/master (and manual dispatch)
 GLOSSARY.md  README.md
 ```
