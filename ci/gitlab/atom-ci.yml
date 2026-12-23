@@ -125,13 +125,11 @@ atom-ci-security:
     paths:
       - security-reports/
 
-# Practices (ADR 0020): no reloadable class extended from after_initialize. Report-only until every
-# ATOM and host app is clean (Odoo 7868).
+# Practices (ADR 0020): no reloadable class extended from after_initialize. Blocking.
 atom-ci-practices:
   extends: .atom-ci
   stage: test
   needs: []
-  allow_failure: true
   script:
     - .atom-ci/ci/bin/practices
 
@@ -227,6 +225,7 @@ atom-ci-publish:
     - atom-ci-test
     - atom-ci-sbom
     - atom-ci-security
+    - atom-ci-practices
     - atom-ci-licences
     # For their reports only: allow_failure, so a finding never blocks publishing.
     - job: semgrep-sast

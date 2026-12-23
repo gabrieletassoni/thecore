@@ -4,7 +4,7 @@
 #
 # Called by an ATOM's thin caller at every CI moment:
 #   - push / pull request: lint + test + sbom + security (brakeman blocks, bundler-audit reports)
-#     + practices (ADR 0020, report-only) + licences;
+#     + practices (ADR 0020) + licences;
 #   - release (push to release/3): lint + test + sbom + security + licences, then publish only if every job is green, with
 #     the SBOM, the JUnit report and the Security reports (brakeman, bundler-audit, licences;
 #     thecore#53) attached to the GitHub release, created as a draft before the gem is pushed and
@@ -207,8 +207,7 @@ jobs:
           path: security-reports/
           if-no-files-found: ignore
 
-  # Practices (ADR 0020): no reloadable class extended from after_initialize. Report-only until every
-  # ATOM and host app is clean (Odoo 7868).
+  # Practices (ADR 0020): no reloadable class extended from after_initialize. Blocking.
   practices:
     name: Practices
     needs: versions
@@ -224,7 +223,6 @@ jobs:
         with:
           ruby-version: ${{ needs.versions.outputs.ruby-version }}
       - name: Reloadable classes
-        continue-on-error: true
         run: .atom-ci/ci/bin/practices
 
   # Licence gate (ADR 0015) at every moment, on the SBOM above: runtime gems against ci/licences.yml
@@ -302,7 +300,7 @@ jobs:
   # job never publishes. A version whose tag exists was published before: skipped, not failed.
   publish:
     name: Publish + Tag
-    needs: [versions, lint, test, sbom, security, licences]
+    needs: [versions, lint, test, sbom, security, practices, licences]
     if: github.event_name == 'push' && github.ref == 'refs/heads/release/3'
     runs-on: ubuntu-latest
     permissions:

@@ -15,7 +15,7 @@
 #                                     reports on push and blocks at release (any push to release/3)
 #                                     and nightly; at release and nightly the tools' native JSON in
 #                                     security-reports/ (artifact)
-#   atom-ci-practices                 ci/bin/practices (ADR 0020), report-only for now
+#   atom-ci-practices                 ci/bin/practices (ADR 0020), blocking
 #   semgrep-sast, secret_detection    GitLab templates, report-only (allow_failure), their JSON
 #                                     reports as artifacts
 #   atom-ci-security-summary          lists the two templates' findings, orange when there are any
@@ -76,13 +76,11 @@ atom-ci-security:
     paths:
       - security-reports/
 
-# Practices (ADR 0020): no reloadable class extended from after_initialize. Report-only until every
-# ATOM and host app is clean (Odoo 7868).
+# Practices (ADR 0020): no reloadable class extended from after_initialize. Blocking.
 atom-ci-practices:
   extends: .atom-ci-host
   stage: test
   needs: []
-  allow_failure: true
   script:
     - .atom-ci/ci/bin/practices
 
