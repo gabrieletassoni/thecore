@@ -34,7 +34,7 @@ A model gets its default API serialization and admin navigation from `Applicatio
 |---|---|---|
 | `concerns/api/model_name.rb` | `Api::ModelName` | JSON serialization overrides for the REST API |
 | `concerns/rails_admin/model_name.rb` | `RailsAdmin::ModelName` | Admin UI configuration overrides |
-| `app/models/endpoints/model_name.rb` + an initializer | `Endpoints::ModelName` (`< NonCrudEndpoints`) | Custom non-CRUD actions + OpenAPI docs, added with `class_eval` inside `after_initialize` (never `include`) |
+| `app/models/endpoints/model_name.rb` + an initializer | `Endpoints::ModelName` (`< NonCrudEndpoints`) | Custom non-CRUD actions + OpenAPI docs, added with `class_eval` inside `to_prepare` (never `include`; ADR 0020) |
 
 ### Docker Services
 
@@ -80,7 +80,7 @@ The REST API is provided by the `model_driven_api` gem and is schema-driven (aut
 - **Authorization:** CanCanCan-based
 - **Filtering:** Ransack predicates; supports pagination and count params
 - **HTTP Status Codes:** 200, 401, 403, 404, 422, 500
-- **Custom Actions:** Non-CRUD endpoints documented with OpenAPI on the `Endpoints::ModelName` class (`class_eval` in `after_initialize`, GUIDE §5)
+- **Custom Actions:** Non-CRUD endpoints documented with OpenAPI on the `Endpoints::ModelName` class (`class_eval` in `to_prepare`, GUIDE §5)
 - **File Uploads:** ActiveStorage via FormData; deletion via `remove_<attribute>` param
 - **Raw SQL:** Simple queries and CTEs supported
 

@@ -37,7 +37,7 @@ GLOSSARY.md  README.md
 - No numeric prefixes on filenames; `UPPERCASE.md` for primary docs, `SETUP_VSCODE_PLATFORM.md` for setup guides.
 - Fenced code blocks always carry a language tag (`ruby`, `bash`/`sh`, `json`, `yaml`).
 - Naming: **ATOM** always uppercase; **Thecore** capitalized, not "thecore" or "TheCore"; gem names lowercase (**rails_admin**, **devise**, **cancancan**); concerns `Api::ModelName`, `RailsAdmin::ModelName`, `Endpoints::ModelName`.
-- Custom non-CRUD endpoints in the docs are added with `class_eval` inside `after_initialize`, never `include`.
+- Custom non-CRUD endpoints in the docs are added with `class_eval` inside `to_prepare`, never `include`; no reloadable class is ever extended in `after_initialize` (ADR 0020).
 - Commit messages: `docs: <description>`; PRs are merged into `master`.
 - No tests, no `Gemfile`, `.gemspec` or `Rakefile`: there is nothing to run or bundle here.
 - `samples/` files reach new apps through a tag: the App template (thecore_generators) fetches them from the `samples-<date>` tag it pins (`THECORE_SAMPLES_REF`), so a change there reaches new apps only once a new tag is created here and a thecore_generators release pins it (tag the `master` commit, `git tag samples-<date> && git push origin samples-<date>`; tags are never moved). `thecore:atom` still reads `samples/ATOM_CLAUDE.md` from `master`.

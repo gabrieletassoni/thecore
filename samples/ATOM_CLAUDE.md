@@ -90,11 +90,15 @@ sequence based on the situation.
   `docs/GUIDE.md` §1/§5 in the thecore repo for when a concern is needed at all (the default,
   concern-less case is correct for most models).
 - To add a custom, non-CRUD REST action to one of this ATOM's own `Endpoints::` classes, use
-  `class_eval` inside a `Rails.application.config.after_initialize` block in a dedicated
+  `class_eval` inside a `Rails.application.config.to_prepare` block in a dedicated
   initializer under `config/initializers/`. Do **not** use `include` with a concern module —
   `model_driven_api`'s Swagger discovery uses `instance_methods(false)`, which excludes methods
   from included modules.
-
+- Never extend a reloadable class (`include`, `prepend`, `class_eval`) in `after_initialize`, which
+  runs once: a development code reload loses the change. A concern on a model goes in the engine's
+  last initializer, `initializer "<atom>.model_concerns", after:
+  "thecore_backend_commons.default_modules"`, inside `app.config.to_prepare`, with a reload test
+  (thecore ADR 0020; `rails thecore:check_practices` and the CI check it).
 - RailsAdmin action files (`lib/root_actions`, `lib/member_actions`, `lib/collection_actions`) are
   loaded again after a development reload (thecore_ui_rails_admin UIRA-063): only `add_action`, any
   constant guarded with `unless defined?`. Other RailsAdmin configuration goes through
@@ -138,7 +142,7 @@ app — there's no Rails process to run them against in that case.
 
 ## ATOM test standard
 
-This ATOM follows thecore's **ATOM test standard** (thecore `GLOSSARY.md`, ADRs 0011–0019; the
+This ATOM follows thecore's **ATOM test standard** (thecore `GLOSSARY.md`, ADRs 0011–0020; the
 adoption path is thecore `docs/GUIDE.md` §4.2.3). Its CI is the shared **ATOM CI line**
 `atom-ci/v3`: the thin callers here (`.github/workflows/gempush.yml` or `.gitlab-ci.yml`) only
 reference it, so CI changes are made on the line, never in this repository. The line's
