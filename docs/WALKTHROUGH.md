@@ -603,12 +603,14 @@ class Endpoints::Vehicle < NonCrudEndpoints
 end
 ```
 
-Then add each action with `class_eval` inside `after_initialize`, in a dedicated initializer:
+Then add each action with `class_eval` inside `to_prepare`, in a dedicated initializer. `to_prepare`
+runs at boot and again after every development code reload, which rebuilds the class
+([ADR 0020](adr/0020-reloadable-classes-are-extended-in-to-prepare.md)):
 
 `vehicle_registry/config/initializers/vehicle_endpoints.rb`:
 
 ```ruby
-Rails.application.config.after_initialize do
+Rails.application.config.to_prepare do
   Endpoints::Vehicle.class_eval do
     desc 'Vehicle', :archive, {
       patch: {
@@ -954,7 +956,7 @@ From this point the development cycle for each new feature is:
 
 7. Expose custom API endpoints:
    Declare the empty Endpoints::<Model> < NonCrudEndpoints class once (app/models/endpoints/<model>.rb)
-   → add each action with class_eval in a config/initializers/ file's after_initialize block
+   → add each action with class_eval in a config/initializers/ file's to_prepare block
 
 8. Tune JSON output:
    Create (or open) concerns/api/<model>.rb
@@ -1034,4 +1036,4 @@ None of these files exists by default any more — see [GUIDE.md §1](GUIDE.md#1
 |---|---|---|
 | `concerns/api/<model>.rb` | JSON fields in API responses | Edit `json_attrs`: use `only:`, `except:`, `methods:`, `include:` |
 | `concerns/rails_admin/<model>.rb` | Admin sidebar label, icon, list/edit/show fields | Add `list do`, `edit do`, `show do` blocks inside `rails_admin do` |
-| `app/models/endpoints/<model>.rb` + an initializer | Custom non-CRUD REST actions | Declare the empty `Endpoints::<Model> < NonCrudEndpoints` class, then add each action (OpenAPI `desc` + method) with `class_eval` inside `after_initialize` (see Step 4) |
+| `app/models/endpoints/<model>.rb` + an initializer | Custom non-CRUD REST actions | Declare the empty `Endpoints::<Model> < NonCrudEndpoints` class, then add each action (OpenAPI `desc` + method) with `class_eval` inside `to_prepare` (see Step 4) |

@@ -134,10 +134,14 @@ sequence based on the situation.
   `docs/GUIDE.md` §1/§5 in the thecore repo for when a concern is needed at all (the default,
   concern-less case is correct for most models).
 - To extend an ATOM's or the main app's endpoint classes at boot (e.g. add a custom action to
-  `Endpoints::SomeModel`), use `class_eval` inside a `Rails.application.config.after_initialize`
+  `Endpoints::SomeModel`), use `class_eval` inside a `Rails.application.config.to_prepare`
   block in a dedicated initializer under `config/initializers/`. Do **not** use `include` with a
   concern module — `model_driven_api`'s Swagger discovery uses `instance_methods(false)`, which
   excludes methods from included modules.
+- Never extend a reloadable class (`include`, `prepend`, `class_eval`) in `after_initialize`, which
+  runs once: a development code reload loses the change. A concern on a model goes in the
+  `Application` class of `config/application.rb`, `initializer "main_app.model_concerns", after:
+  "thecore_backend_commons.default_modules"`, inside `app.config.to_prepare` (thecore ADR 0020).
 
 - Use `Arel.sql(...)` when passing raw SQL to ActiveRecord query methods.
 - Read a `ThecoreSettings` value where you use it, with

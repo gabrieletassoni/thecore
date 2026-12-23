@@ -479,7 +479,7 @@ The same models under `/api/v3/`, with [JSON:API](https://jsonapi.org) envelopes
 ## Custom actions
 
 A custom (non-CRUD) action is a method of the model's `Endpoints::<Model>` class, a
-`NonCrudEndpoints` subclass, added with `class_eval` inside `after_initialize` (see
+`NonCrudEndpoints` subclass, added with `class_eval` inside `to_prepare` (see
 [GUIDE.md §5](GUIDE.md#custom-rest-actions-endpointstcpconnection)). It is reached through a
 dedicated route, in v2 and v3 alike:
 

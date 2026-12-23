@@ -1012,22 +1012,22 @@ module ConcernTcpConnection
 end
 ```
 
-...and registers it in the `config.to_prepare` block of `config/initializers/after_initialize.rb`:
+...and registers it in the `model_concerns` initializer of the app's class
+(`config/application.rb`) or, in an ATOM, of its engine (`lib/<atom>/engine.rb`), added when missing:
 
 ```ruby
-Rails.application.configure do
-  config.after_initialize do
-  end
-  config.to_prepare do
-    TcpConnection.send(:include, ConcernTcpConnection)
+initializer "main_app.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+  app.config.to_prepare do
+    TcpConnection.include ConcernTcpConnection
   end
 end
 ```
 
 `to_prepare` runs at boot and again after every development code reload, so the association
-survives a reload (thecore_generators 3.21.0; a registration an older release wrote in
-`config.after_initialize` keeps working and is not repeated). The block is added, at the file's own
-indentation, to an `after_initialize.rb` that lacks it.
+survives a reload; the initializer's place, after every gem's default modules, leaves the model's
+JSON defaults as they are ([ADR 0020](adr/0020-reloadable-classes-are-extended-in-to-prepare.md);
+thecore_generators 3.23.0). A registration an older release wrote in
+`config/initializers/after_initialize.rb` is not repeated.
 
 **Nothing that can break boot.** A polymorphic reference (`commentable:references{polymorphic}`)
 has no single target model: the generator writes nothing and says to add the inverse by hand on
@@ -1073,19 +1073,26 @@ module ConcernTcpConnection
 end
 ```
 
-2. In `config/initializers/after_initialize.rb`, include the concern into the target model in a `config.to_prepare` block (it runs at boot and after every development code reload, so the reloaded model gets the concern again; `config.after_initialize` runs once):
+2. Include the concern into the target model from the last initializer of the ATOM's engine (`lib/<atom>/engine.rb`; in the main app, the same initializer goes in the `Application` class of `config/application.rb`):
 
 ```ruby
-Rails.application.configure do
-  config.to_prepare do
-    TcpConnection.send(:include, ConcernTcpConnection)
+module VehicleRegistry
+  class Engine < ::Rails::Engine
+    # Keep it the last initializer: the ones declared after it would wait for it too.
+    initializer "vehicle_registry.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+      app.config.to_prepare do
+        TcpConnection.include ConcernTcpConnection
+      end
+    end
   end
 end
 ```
 
+`to_prepare` runs at boot and after every development code reload, so the rebuilt model gets the concern again. `config.after_initialize` runs once: never extend a reloadable class there. `rails thecore:check_practices` and the ATOM CI line report it ([ADR 0020](adr/0020-reloadable-classes-are-extended-in-to-prepare.md)).
+
 This pattern keeps each ATOM self-contained while allowing cross-ATOM composition.
 
-> **This is the exact file the migration generator also writes into.** [§4.4.1](#441-inverse-association-wiring-any-context) automates this same `config/initializers/concern_<model>.rb` + `after_initialize.rb` pattern for the specific case of a `references` column's inverse association — the file it produces carries a header comment marking it as generator-maintained. The two are compatible: hand-added behaviour (validations, callbacks, non-association admin config) and generator-added `has_many`/`has_one` lines can coexist in the same file, since the generator only ever appends a line after `included do` and never touches anything else in it.
+> **This is the exact file the migration generator also writes into.** [§4.4.1](#441-inverse-association-wiring-any-context) automates this same `config/initializers/concern_<model>.rb` + `model_concerns` initializer pattern for the specific case of a `references` column's inverse association — the file it produces carries a header comment marking it as generator-maintained. The two are compatible: hand-added behaviour (validations, callbacks, non-association admin config) and generator-added `has_many`/`has_one` lines can coexist in the same file, since the generator only ever appends a line after `included do` and never touches anything else in it.
 
 ---
 
@@ -1440,12 +1447,14 @@ class Endpoints::TcpConnection < NonCrudEndpoints
 end
 ```
 
-Add each action with `class_eval` inside a `Rails.application.config.after_initialize` block, in a
-dedicated initializer under `config/initializers/`, with its OpenAPI description:
+Add each action with `class_eval` inside a `Rails.application.config.to_prepare` block, in a
+dedicated initializer under `config/initializers/`, with its OpenAPI description. `to_prepare` runs
+again after every development code reload; from `after_initialize` the actions would disappear at the
+first one ([ADR 0020](adr/0020-reloadable-classes-are-extended-in-to-prepare.md)):
 
 ```ruby
 # config/initializers/tcp_connection_endpoints.rb
-Rails.application.config.after_initialize do
+Rails.application.config.to_prepare do
   Endpoints::TcpConnection.class_eval do
     desc 'TcpConnection', :ping, {
       get: {
@@ -1620,7 +1629,7 @@ LANG=it_IT.UTF-8
 
 Every `thecore` generator exits `1` when it refuses to run (invalid name, unknown or invalid `--atom`, which takes only a plain ATOM name, an ATOM without `thecore_ui_rails_admin` for an action, a failed `thecore:atom` guard), after printing why.
 
-`rails thecore:check_practices` (a rake task, not a generator — flags go after a literal `--`, e.g. `rails thecore:check_practices -- --json --atom=NAME`) audits an ATOM or the main app for Scaffold Files/Models/Actions conventions (`after_initialize.rb`/`assets.rb` only where there are actions; a companion missing its starter-template marker and a locale file that isn't plain YAML are warnings) and exits `1` only when an error remains (warnings alone exit `0`). It can auto-apply fixable violations with `--fix`, including collection actions' own companion files — the last action kind stuck at "not fixable" (no generator to delegate to) until `thecore_generators` 3.9.0 shipped `thecore:collection_action`. The "Thecore 3: Check Practices" VS Code command (right-click on any ATOM or app folder) shells out to it with `--json` and renders the result as VS Code diagnostics, offering a QuickPick to re-run with `--fix` when any violation is fixable.
+`rails thecore:check_practices` (a rake task, not a generator — flags go after a literal `--`, e.g. `rails thecore:check_practices -- --json --atom=NAME`) audits an ATOM or the main app for Scaffold Files/Models/Reloadable classes/Actions conventions (a class extended in `after_initialize` is an error, ADR 0020; `after_initialize.rb`/`assets.rb` only where there are actions; a companion missing its starter-template marker and a locale file that isn't plain YAML are warnings) and exits `1` only when an error remains (warnings alone exit `0`). It can auto-apply fixable violations with `--fix`, including collection actions' own companion files — the last action kind stuck at "not fixable" (no generator to delegate to) until `thecore_generators` 3.9.0 shipped `thecore:collection_action`. The "Thecore 3: Check Practices" VS Code command (right-click on any ATOM or app folder) shells out to it with `--json` and renders the result as VS Code diagnostics, offering a QuickPick to re-run with `--fix` when any violation is fixable.
 
 ### Input validation rules
 
