@@ -798,7 +798,10 @@ the line (steps 1–4 below, with nothing to freeze); an existing ATOM joins it 
 | Nightly | 05:00 Europe/Rome, dependencies resolved fresh | everything, plus brakeman's EOL checks, obsolete brakeman ignores and expired `.bundler-audit.yml` entries |
 
 The licence gate blocks at every moment once the ATOM switches it to blocking (step 7); until then
-it reports. CodeQL (GitHub) and GitLab SAST / Secret Detection are report-only and never block.
+it reports. CodeQL (GitHub) and GitLab SAST are report-only and never block. On GitLab, Secret
+Detection blocks at every moment: a push scans the commits it brings, the nightly the current files.
+A false positive gets an inline `gitleaks:allow` comment with its reason. On GitHub the repository's
+own secret scanning alerts do this work; the line has no job for it.
 
 **Joining the line**, in the ATOM's repository on a branch, merged into `release/3` when green:
 
