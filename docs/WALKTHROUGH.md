@@ -174,7 +174,7 @@ template only writes the eleven files it fetches.
 
 ```
 fleet_app/
-├── .devcontainer/                ← eleven files from the App template's samples/devcontainer/ fetch,
+├── .devcontainer/                ← eleven files from the App template's samples tag fetch,
 │                                    plus Step 1's backend.code-workspace and marker
 ├── .github/workflows/            ← ci.yml and security.yml, from the App template's samples/ fetch
 ├── .gitlab-ci.yml                ← from the App template's samples/ fetch (with the security jobs)

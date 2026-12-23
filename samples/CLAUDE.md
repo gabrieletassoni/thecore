@@ -59,37 +59,11 @@ claude plugins install mattpocock-skills
 ```
 
 (official Claude Code marketplace — nothing to add first; updates arrive automatically. See
-https://github.com/mattpocock/skills.) `.devcontainer/devcontainer.json` bind-mounts the host's
-`~/.claude` directory into the container wholesale (see `mounts`), so any plugin installed and
-enabled on the host — `mattpocock-skills` included — is automatically visible inside the
-devcontainer; `.devcontainer/check-plugins.sh`, run from `postCreateCommand`, prints a
-non-blocking warning (never fails the build) if it isn't installed/enabled on the host. There is
-no repo-level fallback: a machine or agent without the plugin on its host simply doesn't get
-these skills.
-
-Claude Code's own plugin registry bakes in absolute host paths rather than `$HOME`-relative ones,
-so the bind mount alone isn't sufficient whenever the host username differs from the
-devcontainer's `vscode` user (i.e. for every developer) — every marketplace plugin reports
-`failed to load: cache-miss` otherwise. `.devcontainer/link-host-home.sh`, also run from
-`postCreateCommand` (before `check-plugins.sh`), symlinks `/home/<host-username> -> /home/vscode`
-so those absolute paths resolve.
-
-The host paths behind the bind mounts (`~/.claude`, `~/.claude.json`, `~/.bundle`, `~/.gem`) are
-created on the host by `initializeCommand` when missing, before it heals stale containers, so a
-fresh machine never fails to start the container on a missing mount source. A mount you add or
-uncomment in `mounts` needs its host path added there too.
-
-**Several GitHub accounts.** The container has no SSH keys or `~/.ssh/config` of its own: it uses
-the keys the host's SSH agent forwards, and GitHub identifies the user by the first key offered,
-so a developer with two accounts (e.g. a work and a personal one) got `Permission ... denied to
-<first account>` pushing to the other account's repositories. `.devcontainer/github-accounts.sh`,
-also run from `postCreateCommand`, asks GitHub which account each agent key belongs to and makes
-git use that key for remotes under that account (`git@github.com:<account>/...`, via `includeIf
-"hasconfig:remote.*.url:..."` in `~/.config/git/`, since VS Code rewrites `~/.gitconfig` on every
-start). Nothing is hardcoded and other remotes are untouched. `gh` is separate: its config mount
-is commented out by default; once uncommented, a token the host keeps in its system keyring isn't
-reachable from the container, so `gh` reports it invalid here unless that account logged in on
-the host with `gh auth login --insecure-storage`.
+https://github.com/mattpocock/skills.) The Thecore Workspace's devcontainer bind-mounts the host's
+`~/.claude` and `~/.claude.json` at the same paths, as the host user, so any plugin installed and
+enabled on the host — `mattpocock-skills` included — is visible inside the devcontainer, and the
+`gh` and `glab` logins and SSH keys come from the host the same way. There is no repo-level
+fallback: a machine or agent without the plugin on its host simply doesn't get these skills.
 
 `ask-matt`'s own SKILL.md (inside the plugin) is the authoritative map of how the skills connect
 (main flow, on-ramps, standalone).

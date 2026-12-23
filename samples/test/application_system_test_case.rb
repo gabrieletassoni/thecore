@@ -49,7 +49,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
                  password_confirmation: PASSWORD, **attrs)
   end
 
-  # The devcontainer's `ldap` service, with its admin (.devcontainer/ldap-users.ldif has its users).
+  # The devcontainer's `ldap` test service, with its admin and one test user.
   def create_ldap_server
     LdapServer.create!(host: "ldap", port: 389, base_dn: "dc=example,dc=com",
                        admin_user: "cn=admin,dc=example,dc=com", admin_password: "admin",
