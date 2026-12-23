@@ -16,11 +16,15 @@ class NpmScopeTest < Minitest::Test
   AUTH = { "version" => "3.0.93", "resolved" => AUTH_URL, "integrity" => "sha512-abc==" }.freeze
   REACT = { "version" => "19.0.0", "resolved" => "https://registry.npmjs.org/react/-/react-19.0.0.tgz", "integrity" => "sha512-def==" }.freeze
 
-  def setup = setup_repo
-
-  def setup_repo
+  def setup
     @dir = Dir.mktmpdir
     git "init", "--quiet"
+  end
+
+  # A new empty repo, for the tests that try several.
+  def reset_repo
+    teardown
+    setup
   end
 
   def teardown = FileUtils.rm_rf(@dir)
@@ -95,12 +99,24 @@ class NpmScopeTest < Minitest::Test
   end
 
   def test_a_host_that_only_looks_like_ours_is_refused
-    ["https://devops.bancolini.com.example.net/x.tgz", "https://devops.bancolini.com@example.net/x.tgz",
+    ["https://devops.bancolini.com.example.net/x.tgz", "https://devops.bancolini.com:x@example.net/x.tgz",
      "http://devops.bancolini.com/x.tgz", "git+ssh://git@devops.bancolini.com/dev/x.git#abc", "file:alpha.tgz", "not a url"].each do |url|
       commit packages: { "node_modules/@dev/alpha" => AUTH.merge("resolved" => url) }
 
-      assert_refused url
+      assert_refused url[/[^@]*\z/] # what follows the credentials, if any
     end
+  end
+
+  def test_credentials_in_a_resolved_url_are_never_printed
+    commit packages: { "node_modules/@dev/alpha" => AUTH.merge("resolved" => "https://user:SECRETVALUE@example.net/a.tgz") }
+
+    refute_includes assert_refused("example.net/a.tgz"), "SECRETVALUE"
+  end
+
+  def test_a_registry_url_of_the_scope_is_checked_whatever_the_entry_is_called
+    commit packages: { "node_modules/alias" => AUTH.merge("resolved" => "https://registry.npmjs.org/@dev/alpha/-/alpha-1.0.0.tgz") }
+
+    assert_refused "node_modules/alias", "registry.npmjs.org"
   end
 
   # The repo's own package ("") and a local folder: npm fetches neither.
@@ -124,12 +140,19 @@ class NpmScopeTest < Minitest::Test
   def test_a_scoped_dependency_without_a_lockfile_is_refused
     [{ "dependencies" => { "@dev/alpha" => "^3.0.93" } }, { "devDependencies" => { "@dev/alpha" => "*" } },
      { "dependencies" => { "auth" => "npm:@dev/alpha@^3" } }, { "overrides" => { "x" => { "@dev/alpha" => "3.0.93" } } }].each do |manifest|
-      FileUtils.rm_rf(@dir)
-      setup_repo
+      reset_repo
       commit manifest: manifest, lock: nil
 
       assert_refused "package-lock.json"
     end
+  end
+
+  def test_a_scoped_dependency_of_a_workspace_without_a_lockfile_is_refused
+    FileUtils.mkdir_p(File.join(@dir, "packages/x"))
+    write "packages/x/package.json", { "dependencies" => { "@dev/alpha" => "*" } }
+    commit manifest: { "workspaces" => ["packages/*"] }, lock: nil
+
+    assert_refused "package-lock.json"
   end
 
   def test_an_npm_shrinkwrap_is_the_lockfile_npm_reads
@@ -146,11 +169,17 @@ class NpmScopeTest < Minitest::Test
     assert_refused "lockfileVersion"
   end
 
+  def test_an_old_lockfile_with_only_the_repo_own_name_is_green
+    commit manifest: { "name" => "@dev/beta" }, lock: { "name" => "@dev/beta", "lockfileVersion" => 1, "dependencies" => { "react" => REACT } }, npmrc: nil
+    out, status = run_job
+
+    assert_equal 0, status, out
+  end
+
   def test_a_committed_npmrc_that_does_not_bind_the_scope_to_our_registry_is_refused
     [nil, "", "registry=https://devops.bancolini.com/\n", "#{NPMRC}@dev:registry=https://registry.npmjs.org/\n", "# #{NPMRC}",
      "@dev:registry=http://devops.bancolini.com/\n", "@other:registry=https://devops.bancolini.com/\n"].each do |npmrc|
-      FileUtils.rm_rf(@dir)
-      setup_repo
+      reset_repo
       commit(npmrc: npmrc)
 
       assert_refused ".npmrc", "@dev:registry=https://devops.bancolini.com/api/v4/packages/npm/"
@@ -162,6 +191,27 @@ class NpmScopeTest < Minitest::Test
     out, status = run_job
 
     assert_equal 0, status, out
+  end
+
+  # What npm 11 reads as another registry, or as none, after or around a correct line.
+  def test_npmrc_syntax_that_npm_reads_differently_is_refused
+    ["#{NPMRC}\"@dev:registry\"=https://registry.npmjs.org/\n", "#{NPMRC}@dev:registry\n",
+     "#{NPMRC}@dev:registry[]=https://registry.npmjs.org/\n", "[x]\n#{NPMRC}"].each do |npmrc|
+      reset_repo
+      commit(npmrc: npmrc)
+
+      assert_refused ".npmrc"
+    end
+  end
+
+  def test_npmrc_single_quotes_and_trailing_comments_are_valid
+    ["@dev:registry='https://devops.bancolini.com/api/v4/packages/npm/'\n", "#{NPMRC.chomp} ; ours\n"].each do |npmrc|
+      reset_repo
+      commit(npmrc: npmrc)
+      out, status = run_job
+
+      assert_equal 0, status, out
+    end
   end
 
   # A job may have rewritten the files before this one, on a runner that reuses the folder.

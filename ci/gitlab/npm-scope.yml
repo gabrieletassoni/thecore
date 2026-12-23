@@ -9,7 +9,8 @@
 #     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/npm-scope.yml
 #   stages: [test, build, deploy]
 #
-# A build or deploy job with its own `needs` must list atom-ci-npm-scope, or it doesn't wait for it.
+# A build or deploy job whose `needs` skip the test stage must list atom-ci-npm-scope, or it doesn't
+# wait for it.
 #
 # atom-ci-npm-scope runs ci/bin/npm-scope on the files of the commit (package.json, the lockfile,
 # .npmrc): no npm install, no token. Blocking in every pipeline: merge request, push, nightly, tag.
