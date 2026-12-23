@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Test job of a host app (thecore#55), identical on GitHub and GitLab: the app's minitest suite
+# (`bin/rails test`) on the PostgreSQL service described by PG* variables, measured with the ATOMs'
+# SimpleCov setup (ci/coverage/start.rb, line + branch) and gated by the floor the app commits in
+# .coverage-floor.yml: required, never below it, never lower than on the base commit
+# (ci/bin/coverage-floor-base). The host's Gemfile and Gemfile.lock are never written.
+set -euo pipefail
+line_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+export ATOM_CI_ROOT="$PWD"
+
+ruby_version="$(ruby -e 'print RUBY_VERSION')"
+if [ -n "${ATOM_CI_RUBY_VERSION:-}" ] && [ "$ruby_version" != "$ATOM_CI_RUBY_VERSION" ]; then
+  echo "WARNING: Ruby $ruby_version, but ci/versions.yml pins $ATOM_CI_RUBY_VERSION." >&2
+fi
+
+# The database is the PG* service: a DATABASE_URL from the job image must not win over it.
+unset DATABASE_URL
+
+# SimpleCov is added on top of the host's Gemfile, never written into it, and the resolution starts
+# from the committed lock, so the suite runs the host's own versions.
+cat > Gemfile.atom-ci <<'RUBY'
+eval_gemfile File.expand_path("Gemfile", __dir__)
+gem "simplecov", require: false unless dependencies.any? { |d| d.name == "simplecov" }
+RUBY
+if [ -f Gemfile.lock ]; then cp Gemfile.lock Gemfile.atom-ci.lock; fi
+export BUNDLE_GEMFILE="$PWD/Gemfile.atom-ci"
+# The job's Gemfile differs from the committed one: a frozen bundle would refuse it.
+export BUNDLE_FROZEN=false BUNDLE_DEPLOYMENT=false
+
+bundle install --jobs 4 --retry 3
+bundle exec bin/rails db:prepare
+
+rm -rf coverage
+# RUBYOPT reaches every Ruby process of the suite, but only after bundler/setup (not in `bundle`
+# itself), so the Gemfile's SimpleCov is the one started.
+bundle exec env RUBYOPT="-rbundler/setup -r$line_dir/ci/coverage/start.rb ${RUBYOPT:-}" bin/rails test
+
+base_floor="$(mktemp)"
+trap 'rm -f "$base_floor"' EXIT
+"$line_dir/ci/bin/coverage-floor-base" "$base_floor"
+
+report="$(ruby "$line_dir/ci/scripts/coverage_floor.rb" --required --base "$base_floor" coverage/.last_run.json .coverage-floor.yml)" && status=0 || status=$?
+echo "$report"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  { echo '### Coverage'; echo; echo "$report" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+fi
+exit "$status"
