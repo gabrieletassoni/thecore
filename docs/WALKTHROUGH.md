@@ -290,7 +290,7 @@ methods that come from an included module. The same `class_eval` adds an action 
 
 > **Introspection-based development in action:** the API response for `GET /api/v2/vehicles` is built by `model_driven_api` reading the model's `json_attrs` configuration at runtime — the default one if no `Api::Vehicle` concern exists, the overridden one if it does. You never write a serialiser class either way. Add a field with a migration and run `db:migrate`, and it appears in the API response automatically.
 
-> **Wiring a `references` column.** None of `Vehicle`'s own fields are a reference, but if one had been — say a later model adds a `vehicle:references` column — the migration generator would also write the inverse `has_many :vehicles`/`has_one :vehicle` onto the referenced model automatically. See [GUIDE.md §4.4.1](GUIDE.md#441-inverse-association-wiring-any-context) for the full mechanism and generated file.
+> **Wiring a `references` column.** None of `Vehicle`'s own fields is a reference. When a later model has one, say `Trip` with `vehicle:references`, the generator also writes the inverse `has_many :trips` onto `Vehicle`. See [GUIDE.md §4.4.1](GUIDE.md#441-inverse-association-wiring-any-context) for the full mechanism and generated file.
 
 ---
 
