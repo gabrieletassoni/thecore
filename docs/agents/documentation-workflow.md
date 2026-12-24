@@ -68,7 +68,7 @@ thecore/
 `bin/check-docs-links` (Ruby, standard library only) checks every Markdown and HTML page under `docs/`: relative links and images, `#anchors` (GitHub's heading anchors, which the `*.html` renderers also give their headings), and the links to the Workspace guide, whose pages and anchors it checks in a fresh clone of thecore_devcontainer's `release/3`. Other external links are not checked. `pages.yml` runs it, with its tests, on every pull request and on every push to `master`/`main`, where a broken link stops the deploy.
 
 - Run it before pushing: `bin/check-docs-links`, and `bash test/docs-links.sh` when you change the check.
-- Guide links always say `release/3`. To try links to guide pages not merged there yet, read the guide at another branch: `bin/check-docs-links --guide-ref <branch>`, or a manual run of the workflow with its `guide_ref` input (it never deploys). The page must reach `release/3` before the link is merged here.
+- Guide links always say `release/3`. To try links to guide pages not merged there yet, read the guide at another branch: `bin/check-docs-links --guide-ref <branch>`, or a manual run of the workflow with its `guide_ref` input (it never deploys). A pull request does so by itself when its branch also exists in thecore_devcontainer: name both branches alike for a change across both repos, and merge thecore_devcontainer's first. The page must reach `release/3` before the link is merged here.
 - A guide page renamed or a heading changed in thecore_devcontainer turns the next run here red: fix the link here.
 
 ### Other tests
