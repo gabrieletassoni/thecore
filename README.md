@@ -58,7 +58,32 @@ jobs:
 
 A caller grants `id-token: write` (to the workflow, or to the `atom-ci` job if it sets the job's own
 `permissions:`): GitHub refuses the whole run of a caller that grants a reusable workflow less than
-one of its jobs asks for.
+one of its jobs asks for. Only the `publish` job asks for it.
+
+### The publishing credential (GitHub)
+
+- `publish-target: rubygems` and no `RUBYGEMS_AUTH_TOKEN`: **trusted publishing**. The step
+  `Get a RubyGems credential` (RubyGems' official `rubygems/configure-rubygems-credentials`,
+  pinned by commit) proves the workflow's identity to RubyGems and gets a key that lasts minutes.
+  The gem needs a GitHub Actions trusted publisher on rubygems.org (for a gem never published, a
+  pending one under the same name):
+
+  | Field | Value |
+  | --- | --- |
+  | Repository | the ATOM's own repository, e.g. `gabrieletassoni/thecore_settings` |
+  | Workflow repository | `gabrieletassoni/thecore` |
+  | Workflow file | `atom-ci.yml` |
+  | Environment | none |
+
+  An unregistered gem stops at that step, and the next one, `Say what to register on RubyGems`,
+  writes these values for that gem as an error annotation; nothing is pushed and no tag is made, so
+  re-running the workflow after the registration retries the release.
+- `publish-target: rubygems` with `RUBYGEMS_AUTH_TOKEN`: the gem is pushed with that key.
+- Any other gem server: `gem push --host <publish-target>` with `RUBYGEMS_AUTH_TOKEN` as that
+  server's key.
+
+On RubyGems a version it already has is not pushed again (no credential is asked for); the tag and
+the release follow as for a fresh push.
 
 ### Callers check
 
