@@ -1,4 +1,4 @@
-# Shared rubocop base of the ATOM CI line atom-ci/v3: the MyApp ACME host's cops (defaults +
+# Shared rubocop base of the ATOM CI line atom-ci/v3: a host app's cops (defaults +
 # rubocop-rails, NewCops on). ATOMs and host apps inherit it by URL (ADR 0011):
 #
 #   inherit_from:
