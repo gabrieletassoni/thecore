@@ -43,99 +43,24 @@ This walkthrough creates a fictional **Fleet Management** application. It will h
 
 ## Step 0 — Prerequisites
 
-Make sure you have:
-
-- **Docker** running on your machine
-- **Visual Studio Code** with the [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) extension installed
-- The **Thecore** VS Code extension installed — see [Installing the Thecore VS Code extension](SETUP_VSCODE.md#installing-the-thecore-vs-code-extension) for all installation options (CLI via `ovsx`, manual `.vsix`, or configuring open-vsx in the Extensions panel). The Microsoft Marketplace is **not recommended** as it may not carry the latest version.
+Docker, git, and VS Code with its Dev Containers extension: see [Prerequisites](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/prerequisites.md) in the Workspace guide.
 
 ---
 
-## Step 1 — Open the devcontainer
+## Step 1 — Open a Workspace
 
-Create an empty folder called `fleet_app` and open it in VS Code.
+You develop Thecore apps in a **Workspace**, one folder and one devcontainer for all your apps and ATOMs. [Create the first one](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/first-workspace.md), or [clone your team's](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/clone-a-workspace.md), then [open it](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/open-a-workspace.md). Its container has Ruby, Rails, PostgreSQL, Node, `thecore-workspace` and the Thecore VS Code extension.
 
-```
-File → Open Folder → select fleet_app
-```
-
-VS Code will ask if you want to reopen in a container. If the folder does not already have a `.devcontainer/` directory, generate it first:
-
-> **Right-click the `fleet_app` folder in the Explorer → Thecore 3: Setup Devcontainer**
-
-It asks for the project name (`Fleet App`) and generates:
-
-```
-fleet_app/
-└── .devcontainer/
-    ├── devcontainer.json            ← features, extensions, mounts, initializeCommand, postCreateCommand
-    ├── docker-compose.yml           ← app (as user vscode), db (PostgreSQL 15), redis, with healthchecks
-    ├── Dockerfile                   ← FROM gabrieletassoni/vscode-devcontainers-thecore:3
-    ├── create-db-user.sql           ← run by the db service on its first start
-    ├── backend.code-workspace       ← a VS Code workspace file for the app
-    ├── heal-stale-containers.sh     ← run on the host by initializeCommand
-    ├── docker-socket-gid.sh         ← run on the host by initializeCommand (Docker without sudo)
-    ├── .gitignore                   ← keeps .env (the host's docker.sock gid) out of git
-    ├── link-host-home.sh            ← run by postCreateCommand (Claude Code plugin paths)
-    ├── github-accounts.sh           ← run by postCreateCommand (one SSH key per GitHub account)
-    ├── check-plugins.sh             ← run by postCreateCommand (warns if the skills plugin is missing)
-    └── .thecore-template-version    ← the extension version that wrote this scaffold (see below)
-```
-
-The command refuses to run when `.devcontainer/` already exists, so it never overwrites a working
-configuration: move the old folder away first if you want a fresh one.
-
-What these files do when the container starts:
-
-- `initializeCommand` runs on the host, before `docker compose up`. It creates the host paths of
-  the active bind mounts when they are missing (`~/.claude`, `~/.bundle`, `~/.gem` as directories,
-  `~/.claude.json` as `{}`), so a fresh machine never fails on a missing mount source. Then it runs
-  `heal-stale-containers.sh`, which removes this project's containers when the Docker network they
-  point at was deleted (a `docker network prune`, a Docker upgrade); volumes are kept. Last,
-  `docker-socket-gid.sh` writes the host's `docker.sock` group id to `.devcontainer/.env`
-  (gitignored), which `docker-compose.yml` adds to the app container (`group_add`): `docker` works
-  as `vscode` without `sudo`. Rebuild the container after reinstalling Docker on the host.
-- The `~/.claude`, `~/.claude.json`, `~/.bundle` and `~/.gem` mounts are active, so Claude Code's
-  login and plugins and your gem credentials work inside the container without editing JSON. The
-  `gh` and `glab` config mounts are commented out: uncomment one (and add its path to
-  `initializeCommand`) to reuse that CLI's host login.
-- `postCreateCommand` fixes the ownership of `/usr/local/bundle`, runs `bundle update`, then
-  `link-host-home.sh`, `github-accounts.sh` and `check-plugins.sh`. It never runs a bare
-  `bundle update --bundler` or `--all`, which could write a prerelease Bundler into `Gemfile.lock`.
-
-Then reopen in the container:
-
-```
-Ctrl+Shift+P → Dev Containers: Reopen in Container
-```
-
-The container starts with Ruby, Rails, Node.js, the Docker CLI (talking to the host's Docker), and all Thecore tooling already installed. Your terminal is now running inside the container.
-
-> **Why a devcontainer?**
-> Every developer on the team runs the same binary versions of Ruby, Rails, bundler, Node, and the database driver. There is no "works on my machine" problem. The devcontainer image (`gabrieletassoni/vscode-devcontainers-thecore:3`) is rebuilt and published to Docker Hub on every push to `thecore_devcontainer`'s `release/3` branch and every Sunday, so it always tracks the latest Thecore-compatible toolchain.
-
-> **The "scaffold out of date" message.** `.thecore-template-version` holds the version of the
-> extension that ran Setup Devcontainer. The image carries the version of the extension it was
-> built with, and every new shell compares the two: when the scaffold is older, it prints a yellow
-> warning suggesting you regenerate `.devcontainer/`. Only Setup Devcontainer writes this marker.
-> Step 2 below rewrites the other devcontainer files but leaves the marker as it was, so after
-> Step 2 the marker no longer says where the files came from. An app created with the bare App
-> template (no Step 1) has no marker, and the message never appears. See
-> [GUIDE.md §3.1](GUIDE.md#31-setup-the-devcontainer) for how to act on it.
-
-## Alternative: the headless CLI (`thecore setup-dev-container`)
-
-Generating `.devcontainer/` doesn't require VS Code at all: `thecore setup-dev-container --name
-"Fleet App"` (thecore_code_extension#39), a terminal binary installed from a clone of
-`thecore_code_extension`, produces the identical file tree above from any script or CI job — the
-one extension command with no Rails-native generator to delegate to instead. Full reference:
-[GUIDE.md §3.1.1](GUIDE.md#311-the-headless-cli-thecore-setup-dev-container).
+> **This walkthrough was written before the Workspace.** The code you write in it, models, actions, API and configuration, is the same. Two things differ:
+>
+> - **Paths:** `vendor/submodules/<atom>` is now `atoms/<atom>`, and the app is `apps/fleet_app`.
+> - **Steps 2 and 3** (creating the app and the ATOM): each says what to run now. Their details and terminal alternatives describe the generators before `thecore_generators` 3.24.0; the current ones are in [GUIDE.md §3.2](GUIDE.md#32-create-the-main-application) and [§4.2](GUIDE.md#42-create-an-atom).
 
 ---
 
 ## Step 2 — Create the main application
 
-> **Right-click the `fleet_app` root folder in the Explorer → Thecore 3: Create an App**
+> **Now:** run `thecore-workspace add-app --new fleet_app` in a terminal of the Workspace, or **Thecore 3: Create an App** in VS Code, which runs it. Then do the [first steps in it](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/new-app.md#3-first-steps-in-it) and go to Step 3. The rest of this step is how it worked before the Workspace.
 
 Watch the **Thecore: Create App** output channel. The command shells out to the [App application
 template](#alternative-the-app-application-template-cli-no-vs-code-needed) (the box just below
@@ -324,7 +249,7 @@ Step 2 layers on top.
 **What it deliberately doesn't do**: this produces a generic, blank app — no customer-specific
 customization, no pre-wired `vendor/submodules/` content (Step 3 below adds a real ATOM by hand
 either way; the box just below it shows the terminal-only alternative for that too). See
-[ADR 0005](https://github.com/gabrieletassoni/thecore/blob/release/3/docs/adr/0005-app-template-scoped-to-rails-new-m-assets-sourced-from-thecore-samples.md)
+[ADR 0005](adr/0005-app-template-scoped-to-rails-new-m-assets-sourced-from-thecore-samples.md)
 in `docs/adr/`. Full reference: [GUIDE.md §3.2.1](GUIDE.md#321-the-app-application-template-rails-new--m).
 
 ---
@@ -333,7 +258,7 @@ in `docs/adr/`. Full reference: [GUIDE.md §3.2.1](GUIDE.md#321-the-app-applicat
 
 The main application is intentionally thin. Feature domains live in ATOMs. Create one for vehicle management.
 
-> **Right-click the `fleet_app` root folder in the Explorer → Thecore 3: Create an ATOM**
+> **Now:** run `thecore-workspace add-atom --new vehicle_registry --summary "Manages the vehicle fleet and assignments"` in a terminal of the Workspace, or **Thecore 3: Create an ATOM** in VS Code, which runs it. Add the ATOMs it builds on to its gemspec ([GUIDE.md §4.2](GUIDE.md#42-create-an-atom)), then `thecore-workspace link vehicle_registry --app fleet_app` makes the app use it. The rest of this step is how it worked before the Workspace.
 
 Fill in the fields as they appear:
 

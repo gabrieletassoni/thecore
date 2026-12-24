@@ -1,25 +1,56 @@
 name: Deploy GitHub Pages
 
+# The link check of docs/ (bin/check-docs-links, thecore#57) runs on pull requests and before every
+# deploy, and blocks both. It covers the links to the Workspace guide, on thecore_devcontainer's
+# release/3. Only main/master deploys.
 on:
   push:
     branches:
       - main
       - master
+  pull_request:
   workflow_dispatch:
+    inputs:
+      guide_ref:
+        description: "Branch of thecore_devcontainer to check the Workspace guide's links on (any other than release/3 never deploys)"
+        default: release/3
 
-# Required for GitHub Pages deployment
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# Only one deployment at a time; cancel in-progress runs on the same branch
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test the link check
+        run: bash test/docs-links.sh
+
+      - name: Check the links of docs/
+        env:
+          GUIDE_REF: ${{ inputs.guide_ref || 'release/3' }}
+        run: bin/check-docs-links --guide-ref "$GUIDE_REF"
+
   deploy:
+    needs: links
+    if: >-
+      github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+      && (inputs.guide_ref || 'release/3') == 'release/3'
+    # Required for GitHub Pages deployment
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    # Only one deployment at a time; cancel in-progress runs on the same branch
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
