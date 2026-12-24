@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Census of the repositories that call this line's GitHub workflow (thecore_devcontainer#105): each
+# caller found by code search and by reading every workflow of the owner's repositories, with its
+# publish target, whether the calling job is granted `id-token: write`, and whether it passes a key.
+# Needs `gh`, signed in to an account that can read the owner's repositories.
+#
+#   ci/bin/line-callers [--owner gabrieletassoni] [--all-branches] [--require id-token|no-key]...
+#
+# Exit 0 clean, 1 callers breaking a --require rule (listed on stderr), 2 GitHub or argument error.
+set -euo pipefail
+exec ruby "$(cd "$(dirname "$0")/.." && pwd)/scripts/line_callers.rb" "$@"
