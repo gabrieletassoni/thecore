@@ -671,8 +671,9 @@ module TcpDebuggerConcernTcpConnection
 end
 ```
 
-The module is named `<Owner>Concern<Model>`, where the owner is the ATOM's gem, or `MainApp` in an app
-(`MainAppConcernTcpConnection`): an app and several ATOMs can each extend the same model, while two
+The module is named `<Owner>Concern<Model>`: the owner is the ATOM's gem name in CamelCase, or
+`MainApp` in any host app (`MainAppConcernTcpConnection`), and the model is its class name without `::`
+(`Registry::Vehicle` gives `FuelCardsConcernRegistryVehicle` in the gem `fuel_cards`). This way an app and several ATOMs can each extend the same model, while two
 modules with one name would stop the boot. A concern file written by a `thecore_generators` before
 3.24.0 keeps its `ConcernTcpConnection`; if two of yours collide, rename one by hand, in its file and
 in its registration.
