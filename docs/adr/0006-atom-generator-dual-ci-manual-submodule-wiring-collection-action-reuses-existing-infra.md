@@ -52,3 +52,7 @@ gemspec's `allowed_push_host` and the GitLab CI's push target to the same host. 
 other than the one it names), so every such ATOM needed the same manual fix. Both CI files now
 publish like the real ATOMs: only from `release/3` (GitHub), only on a version change (GitLab), and
 the GitLab one runs SAST, Secret Detection and a summary of their findings.
+
+## Amendment 2026-12-24: the files ship in thecore_generators (thecore#57)
+
+From `thecore_generators` 3.24.0 `thecore:atom` writes one CI file, for the ATOM's own forge, as a thin caller of the ATOM CI line (ADR 0011, 0012), and its `CLAUDE.md` from a template in the gem. `samples/ATOM_CLAUDE.md` stays only for the earlier releases, which read it from `master`. ATOMs are checked out in the Thecore Workspace's `atoms/`, not wired as submodules of an app.

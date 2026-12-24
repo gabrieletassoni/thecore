@@ -48,3 +48,7 @@ This ADR scopes only the App application template piece of ADR 0004's deferred P
 ## Amendment 2026-12-23: the devcontainer leaves the samples (thecore#56)
 
 `samples/devcontainer/` is deleted. The Thecore Workspace's devcontainer, rendered and kept current by `thecore_devcontainer`, is the only devcontainer, so nothing generates a second one. The Workspace release of the App template writes no `.devcontainer/` and no `.thecore-template-version`, and carries its own content instead of fetching it from `samples/` (thecore_devcontainer#76). App template releases before it fetch the devcontainer files from the `samples-<date>` tag they pin, which keeps them: tags are never moved.
+
+## Amendment 2026-12-24: the files ship in thecore_generators (thecore#57)
+
+From `thecore_generators` 3.24.0 the App template fetches nothing from here: the CI, `CLAUDE.md`, `.gitignore` and `.rubocop.yml` it writes ship in the gem (`lib/generators/thecore/repo_files/`), and the CI is written for the app's forge, GitHub or GitLab, from the ATOM CI line's scripts, with every check blocking. The samples nothing reads any more (`CLAUDE.md`, `AGENTS.md`, `docs/agents/`, both CI files, `security_summary.rb`) are deleted. Released App templates read theirs from the `samples-<date>` tag they pin.

@@ -1,10 +1,10 @@
 require "test_helper"
 
-# System tests run on demand only (`bin/rails test:system`), never in CI: the CI samples run
-# `bin/rails test`, which skips test/system (ADR 0010 in the thecore repo). In the devcontainer the
-# browser is the `selenium` service: SELENIUM_URL points at it, and the app under test listens on
-# 0.0.0.0 so that browser can reach it through the app container's hostname. Without SELENIUM_URL a
-# local headless Chrome is used.
+# System tests run on demand only (`bin/rails test:system`), never in CI, which runs
+# `bin/rails test` and so skips test/system (ADR 0010 in the thecore repo). In the Workspace the
+# browser is the `selenium` service, to start first (the Workspace guide, "Working on a host app"):
+# SELENIUM_URL points at it, and the app under test listens on 0.0.0.0 so that browser can reach it
+# through the container's hostname. Without SELENIUM_URL a local headless Chrome is used.
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   include Warden::Test::Helpers
 
@@ -49,10 +49,12 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
                  password_confirmation: PASSWORD, **attrs)
   end
 
-  # The devcontainer's `ldap` test service, with its admin and one test user.
+  # The Workspace's `ldap` test service, with its admin and one test user. Its passwords are random
+  # and of this checkout only: read them from the environment, never write one down.
   def create_ldap_server
     LdapServer.create!(host: "ldap", port: 389, base_dn: "dc=example,dc=com",
-                       admin_user: "cn=admin,dc=example,dc=com", admin_password: "admin",
+                       admin_user: "cn=admin,dc=example,dc=com",
+                       admin_password: ENV.fetch("SYSTEM_TESTS_LDAP_ADMIN_PASSWORD"),
                        auth_field: "mail", name: "givenName", surname: "sn")
   end
 

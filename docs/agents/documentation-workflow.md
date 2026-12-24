@@ -11,7 +11,7 @@ thecore/
 ├── test/docs-links.sh, test/fixtures/docs-links/ # Its tests
 ├── docs/                          # All documentation (deployed via GitHub Pages)
 │   ├── SUMMARY.md                # Documentation index / table of contents
-│   ├── GUIDE.md                  # Primary developer reference (~870 lines)
+│   ├── GUIDE.md                  # Primary developer reference
 │   ├── WALKTHROUGH.md            # Step-by-step tutorial (Fleet Management example)
 │   ├── AUTHENTICATION.md         # Auth integrations: Local, LDAP, Google, Entra ID
 │   ├── REST_API.md               # REST API reference (JWT, Ransack, filters, uploads)
@@ -30,18 +30,8 @@ thecore/
 │   ├── adr/                      # Architecture decision records
 │   └── agents/                   # Agent topic files CLAUDE.md points to (published too)
 ├── samples/
-│   ├── Gitignore                 # Template .gitignore for Thecore apps
-│   ├── CLAUDE.md                 # Agent instructions for a new app (fetched by the App template)
-│   ├── AGENTS.md                 # Points agents other than Claude Code to CLAUDE.md
-│   ├── ATOM_CLAUDE.md            # CLAUDE.md skeleton for a new ATOM (fetched by thecore:atom)
-│   ├── docs/agents/              # issue-tracker (GitHub/GitLab Issues from the git remote), triage-labels, domain
-│   ├── .gitlab-ci.yml            # App CI: build/test/lint/deploy + security scanning (SAST, Secret Detection, brakeman, bundler-audit, security-summary)
-│   ├── .github/workflows/        # ci.yml (build/test/lint/deploy), security.yml (brakeman, bundler-audit, nightly)
-│   ├── script/security_summary.rb # Lists GitLab CE SAST/Secret Detection findings; tested by test/script/security_summary_test.rb
-│   ├── test/application_system_test_case.rb, test/system/sign_in_test.rb # On-demand system tests (ADR 0010)
-│   ├── sample_swagger.json       # Full OpenAPI/Swagger spec example
-│   └── insomnia/
-│       └── ApiV2Tests.json       # Insomnia API test collection
+│   ├── ATOM_CLAUDE.md            # Still read from master by thecore_generators before 3.24.0
+│   └── test/application_system_test_case.rb, test/system/sign_in_test.rb # On-demand system tests, copied by hand (ADR 0010)
 ├── .claude-plugin/marketplace.json # Claude Code plugin marketplace "thecore"
 ├── plugins/thecore-skills/        # Plugin: .claude-plugin/plugin.json + skills/behaviour-inventory/SKILL.md
 ├── GLOSSARY.md                    # Domain glossary
@@ -59,7 +49,7 @@ thecore/
 
 ### Branch & PR Conventions
 
-- Work on feature branches with descriptive names (observed pattern: `claude/<description>-<id>`)
+- Work on feature branches with descriptive names; work that spans several Thecore repos uses the same branch name in each
 - PRs are merged into `master`
 - Commit messages: `docs: <description>` for documentation changes
 
@@ -73,7 +63,7 @@ thecore/
 
 ### Other tests
 
-`samples/test/` belongs to the samples. There is nothing else to run.
+There are none. `samples/test/` is copied into a host app, whose services it needs: run it there.
 
 ### No Gemfile / No Bundler
 
