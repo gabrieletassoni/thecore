@@ -6,7 +6,9 @@
 
 ```
 thecore/
-├── .github/workflows/pages.yml   # GitHub Pages auto-deploy (docs/ → GH Pages)
+├── .github/workflows/pages.yml   # Link check of docs/, then GitHub Pages deploy from master
+├── bin/check-docs-links           # The link check (see "Link check" below)
+├── test/docs-links.sh, test/fixtures/docs-links/ # Its tests
 ├── docs/                          # All documentation (deployed via GitHub Pages)
 │   ├── SUMMARY.md                # Documentation index / table of contents
 │   ├── GUIDE.md                  # Primary developer reference (~870 lines)
@@ -17,10 +19,10 @@ thecore/
 │   ├── DEPLOYMENT.md             # deploying a backend: frontend origins (CORS, WebSockets), reverse proxies
 │   ├── REACT_FRONTEND.md         # React frontend reference (thecore-auth library)
 │   ├── REACT_FRONTEND_WALKTHROUGH.md # React frontend tutorial (+ .html renderer)
-│   ├── SETUP_VSCODE.md           # DevContainer philosophy overview
-│   ├── SETUP_VSCODE_LINUX.md     # Ubuntu 24.04 setup instructions
-│   ├── SETUP_VSCODE_WINDOWS.md   # Windows 11 + WSL setup instructions
-│   ├── SETUP_VSCODE_MACOS.md     # macOS setup instructions
+│   ├── SETUP_VSCODE.md           # One-line pointer to the Workspace guide's Start section
+│   ├── SETUP_VSCODE_LINUX.md     # Pointer to its Linux prerequisites
+│   ├── SETUP_VSCODE_WINDOWS.md   # Pointer to its Windows prerequisites
+│   ├── SETUP_VSCODE_MACOS.md     # Pointer to its macOS prerequisites
 │   ├── index.html                # Documentation landing page (manually maintained)
 │   ├── GUIDE.html                # Renders GUIDE.md in the browser (hand-written sidebar TOC)
 │   ├── WALKTHROUGH.html          # Renders WALKTHROUGH.md in the browser
@@ -53,7 +55,7 @@ thecore/
 1. Edit files in `docs/` directory
 2. Update `docs/SUMMARY.md` if adding/removing files
 3. Update `docs/index.html` manually if the landing page needs changes (it is NOT auto-generated from markdown)
-4. HTML versions (`GUIDE.html`, `WALKTHROUGH.html`) are not generated: they `fetch` the markdown file and render it in the browser (`marked`), so a markdown change shows there as is. Only `GUIDE.html`'s sidebar table of contents is hand-written: update it when you add, remove or renumber a `GUIDE.md` section
+4. HTML versions (`GUIDE.html`, `WALKTHROUGH.html`) are not generated: they `fetch` the markdown file and render it in the browser (`marked`), so a markdown change shows there as is. Only `GUIDE.html`'s sidebar table of contents is hand-written: update it when you add, remove or renumber a `GUIDE.md` section (the link check fails on an entry without its section)
 
 ### Branch & PR Conventions
 
@@ -61,9 +63,17 @@ thecore/
 - PRs are merged into `master`
 - Commit messages: `docs: <description>` for documentation changes
 
-### No Tests
+### Link check
 
-This repository has no test suite — it is a documentation and scaffolding repo. No `spec/` or `test/` directories exist.
+`bin/check-docs-links` (Ruby, standard library only) checks every Markdown and HTML page under `docs/`: relative links and images, `#anchors` (GitHub's heading anchors, which the `*.html` renderers also give their headings), and the links to the Workspace guide, whose pages and anchors it checks in a fresh clone of thecore_devcontainer's `release/3`. Other external links are not checked. `pages.yml` runs it, with its tests, on every pull request and on every push to `master`/`main`, where a broken link stops the deploy.
+
+- Run it before pushing: `bin/check-docs-links`, and `bash test/docs-links.sh` when you change the check.
+- Guide links always say `release/3`. To try links to guide pages not merged there yet, read the guide at another branch: `bin/check-docs-links --guide-ref <branch>`, or a manual run of the workflow with its `guide_ref` input (it never deploys). The page must reach `release/3` before the link is merged here.
+- A guide page renamed or a heading changed in thecore_devcontainer turns the next run here red: fix the link here.
+
+### Other tests
+
+`samples/test/` belongs to the samples. There is nothing else to run.
 
 ### No Gemfile / No Bundler
 
@@ -114,6 +124,6 @@ When asked to modify or extend documentation:
 | REST API docs | `docs/REST_API.md` |
 | WebSocket docs | `docs/ACTIONCABLE.md` |
 | Deployment: frontend origins (CORS, WebSocket origins), reverse proxies | `docs/DEPLOYMENT.md` |
-| DevContainer setup | `docs/SETUP_VSCODE*.md` |
+| Development environment, setup, releases, working rules | the Workspace guide, `workspace-guide/` in thecore_devcontainer; here only links to it |
 | Landing page | `docs/index.html` (hand-edited HTML) |
 | Doc index | `docs/SUMMARY.md` |

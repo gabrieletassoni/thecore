@@ -1,0 +1,173 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The link check of docs/ (thecore#57), blocking in .github/workflows/pages.yml. It fails when, in a
+# Markdown or HTML page under docs/:
+# - a relative link or image names a file that doesn't exist, or a #anchor its page doesn't have. An
+#   HTML page that renders Markdown (`fetch('X.md')`) has the anchors of that file's headings too;
+# - a link to the Workspace guide (github.com/gabrieletassoni/thecore_devcontainer, workspace-guide/)
+#   isn't on release/3, or its page or #anchor doesn't exist there. The guide is really fetched.
+# Other external links are not checked: another site being down must not block the docs.
+# Links inside code spans and fenced blocks are text, not checked. Tests: test/docs-links.sh.
+#
+# Usage: bin/check-docs-links [--guide-ref REF] [--guide-repo URL] [--root DIR]
+#   --guide-ref   read the guide at this branch instead of release/3, to try links to guide pages
+#                 not merged there yet; the links themselves always say release/3
+#   --guide-repo  where to clone the guide from (the suite passes a local repository)
+#   --root        tree holding docs/ (default: this repository)
+# Exit: 0 every link resolves, 1 broken links (one line each), 2 usage or the guide can't be fetched.
+
+require 'cgi'
+require 'open3'
+require 'optparse'
+require 'tmpdir'
+require 'uri'
+
+GUIDE_REF = 'release/3'
+GUIDE_FOLDER = 'workspace-guide'
+GUIDE_LINK = %r{\Ahttps?://github\.com/gabrieletassoni/thecore_devcontainer/(?:blob|tree|raw)/(.+)\z}
+GUIDE_TARGET = %r{\A#{GUIDE_REF}/(#{GUIDE_FOLDER}(?:/[^#?]*)?)(?:\?[^#]*)?(?:#(.*))?\z}
+
+ref = GUIDE_REF
+repo = 'https://github.com/gabrieletassoni/thecore_devcontainer.git'
+root = File.expand_path('..', __dir__)
+begin
+  OptionParser.new do |o|
+    o.banner = 'Usage: bin/check-docs-links [--guide-ref REF] [--guide-repo URL] [--root DIR]'
+    o.on('--guide-ref REF') { |v| ref = v }
+    o.on('--guide-repo URL') { |v| repo = v }
+    o.on('--root DIR') { |v| root = File.expand_path(v) }
+  end.parse!
+  raise OptionParser::InvalidArgument, ARGV.join(' ') unless ARGV.empty?
+rescue OptionParser::ParseError => e
+  warn "check-docs-links: #{e.message}"
+  exit 2
+end
+
+# The lines of a Markdown text with fenced blocks blanked; code spans are blanked too, or, with
+# keep_code, only lose their backticks (a heading's anchor keeps their text).
+def prose_lines(text, keep_code: false)
+  fence = nil
+  text.lines.map do |line|
+    if (m = line.match(/\A\s*(?:>\s*)*(`{3,}|~{3,})/))
+      if fence.nil? then fence = m[1]
+      elsif m[1].start_with?(fence) then fence = nil
+      end
+      next ''
+    end
+    next '' if fence
+
+    line.gsub(/(`+)(.+?)\1/) { keep_code ? Regexp.last_match(2) : '' }
+  end
+end
+
+# GitHub's heading anchors: lower case, punctuation dropped, spaces to dashes, -N for repeats.
+def heading_anchors(text)
+  seen = Hash.new(0)
+  prose_lines(text, keep_code: true).filter_map do |line|
+    m = line.match(/\A {0,3}\#{1,6}\s+(.*?)\s*#*\s*\z/) or next
+    slug = m[1].gsub(/!?\[([^\]]*)\]\([^)]*\)/, '\1').downcase.gsub(/[^\p{L}\p{N}\p{M}\s_-]/, '').tr(' ', '-')
+    n = seen[slug]
+    seen[slug] += 1
+    n.zero? ? slug : "#{slug}-#{n}"
+  end
+end
+
+# An HTML page's text without comments and scripts, its lines kept.
+def static_html(text)
+  text.gsub(/<!--.*?-->|<(script|style)\b[^>]*>.*?<\/\1>/m) { |s| "\n" * s.count("\n") }
+end
+
+def attributes(html, names)
+  html.scan(/\s(?:#{names})\s*=\s*(?:"([^"]*)"|'([^']*)')/i).map { |a, b| CGI.unescapeHTML(a || b) }
+end
+
+def anchors(file)
+  text = File.read(file, encoding: 'UTF-8')
+  return heading_anchors(text) + attributes(prose_lines(text).join, 'id|name') if file.end_with?('.md')
+
+  rendered = text.scan(/fetch\(\s*['"]([^'"]+\.md)['"]\s*\)/).flatten.map { |md| File.expand_path(md, File.dirname(file)) }
+  attributes(static_html(text), 'id|name') + rendered.select { |md| File.file?(md) }.flat_map { |md| anchors(md) }
+end
+
+# [target, line number] of every link and image of a page.
+def links(file)
+  text = File.read(file, encoding: 'UTF-8')
+  markdown = file.end_with?('.md')
+  lines = markdown ? prose_lines(text) : static_html(text).lines
+  lines.each_with_index.flat_map do |line, i|
+    targets = attributes(line, 'href|src')
+    if markdown
+      targets += line.scan(/\]\(\s*<?([^)\s>]*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/).flatten
+      targets += line.scan(/\A {0,3}\[[^\]^][^\]]*\]:\s*<?([^\s>]+)>?/).flatten
+      targets += line.scan(%r{https?://[^\s)>\]"']+}).map { |u| u.sub(/[.,;:!?]+\z/, '') }
+    end
+    targets.uniq.map { |t| [t, i + 1] }
+  end
+end
+
+def anchor_problem(file, anchor)
+  return if anchor.nil? || anchor.empty?
+
+  file = File.join(file, 'README.md') if File.directory?(file)
+  return unless file.end_with?('.md', '.html')
+  return "has no page for ##{anchor}" unless File.file?(file)
+
+  "has no anchor ##{anchor} in its page" unless anchors(file).include?(URI::DEFAULT_PARSER.unescape(anchor).force_encoding('UTF-8'))
+end
+
+def guide_problem(guide, ref, rest)
+  path, anchor = rest.match(GUIDE_TARGET)&.captures
+  # Any other page of that repository is not the guide: not this check's business.
+  return ("is not on #{GUIDE_REF}" if rest.match?(%r{(?:\A|/)#{GUIDE_FOLDER}(?:[/#?]|\z)})) unless path
+
+  file = File.join(guide, path)
+  return "does not exist in the Workspace guide at #{ref}" unless File.exist?(file)
+
+  anchor_problem(file, anchor)
+end
+
+def relative_problem(root, page, target)
+  path, anchor = target.split('#', 2)
+  path = path.to_s.sub(/\?.*\z/, '')
+  file = path.empty? ? page : File.expand_path(URI::DEFAULT_PARSER.unescape(path), File.dirname(page))
+  return 'leaves the repository' unless file == root || file.start_with?("#{root}/")
+  return 'does not exist' unless File.exist?(file)
+
+  anchor_problem(file, anchor)
+end
+
+root = File.realpath(root)
+problems = []
+Dir.mktmpdir('docs-links') do |guide|
+  out, status = Open3.capture2e({ 'GIT_TERMINAL_PROMPT' => '0' },
+                                'git', 'clone', '--quiet', '--depth', '1', "--branch=#{ref}", '--', repo, guide)
+  unless status.success?
+    warn out
+    warn "check-docs-links: can't fetch the Workspace guide at #{ref} from #{repo}"
+    exit 2
+  end
+  guide_there = File.directory?(File.join(guide, GUIDE_FOLDER))
+  unless guide_there
+    problems << "thecore_devcontainer has no #{GUIDE_FOLDER}/ on #{ref}: merge the guide there first, then run this check again"
+  end
+
+  Dir.glob(File.join(root, 'docs/**/*.{md,html}')).sort.each do |page|
+    links(page).each do |target, line|
+      problem =
+        if (m = target.match(GUIDE_LINK)) then guide_problem(guide, ref, m[1]) if guide_there
+        elsif target.match?(%r{\A(?:[a-z][a-z0-9+.-]*:|//)}i) then nil
+        else relative_problem(root, page, target)
+        end
+      problems << "#{page.delete_prefix("#{root}/")}:#{line}: link #{target} #{problem}" if problem
+    end
+  end
+end
+
+if problems.empty?
+  puts "check-docs-links: every link resolves (Workspace guide at #{ref})"
+else
+  puts problems
+  puts "check-docs-links: #{problems.size} problem(s)"
+  exit 1
+end
