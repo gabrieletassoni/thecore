@@ -110,7 +110,8 @@ class HostTestGithubWorkflowTest < Minitest::Test
 
     assert_includes runs, ".atom-ci/ci/bin/host-test"
     assert_equal "${{ needs.versions.outputs.postgres-image }}", test.dig("services", "postgres", "image")
-    assert_equal "${{ github.event.pull_request.base.sha || github.event.before }}", test.dig("env", "ATOM_CI_FLOOR_BASE")
+    assert_equal "${{ github.event.pull_request.base.sha }}", test.dig("env", "ATOM_CI_FLOOR_BASE")
+    assert_equal "${{ github.event.before }}", test.dig("env", "ATOM_CI_BEFORE_SHA")
     assert_equal "${{ github.event.repository.default_branch }}", test.dig("env", "ATOM_CI_DEFAULT_BRANCH")
     refute test.key?("continue-on-error")
   end

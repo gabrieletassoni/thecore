@@ -8,8 +8,11 @@ require "open3"
 require "tmpdir"
 require "fileutils"
 require "yaml"
+require_relative "support/git_checkout"
 
 class PublishVersionTest < Minitest::Test
+  include GitCheckout
+
   WORKFLOW = File.expand_path("../../.github/workflows/atom-ci.yml", __dir__)
   STEP = "Check if version already exists"
 
@@ -18,15 +21,10 @@ class PublishVersionTest < Minitest::Test
     @env = File.join(@dir, "github.env")
     @atom = File.join(@dir, "atom")
     FileUtils.mkdir_p(File.join(@atom, "lib/demo_atom"))
-    git("init", "--quiet")
+    git(@atom, "init", "--quiet")
   end
 
   def teardown = FileUtils.rm_rf(@dir)
-
-  def git(*args)
-    out, status = Open3.capture2e("git", "-c", "user.email=ci@example.com", "-c", "user.name=CI", *args, chdir: @atom)
-    raise "git #{args.join(' ')}: #{out}" unless status.success?
-  end
 
   # Runs the step on an ATOM whose version.rb has this VERSION line.
   def check(version_line)
@@ -51,8 +49,8 @@ class PublishVersionTest < Minitest::Test
   end
 
   def test_a_tagged_version_exists_in_either_quote_style
-    git("commit", "--quiet", "--allow-empty", "-m", "release")
-    git("tag", "3.1.0")
+    git(@atom, "commit", "--quiet", "--allow-empty", "-m", "release")
+    git(@atom, "tag", "3.1.0")
     ['VERSION = "3.1.0"', "VERSION = '3.1.0'"].each do |line|
       env, out, status = check(line)
       assert status.success?, out
