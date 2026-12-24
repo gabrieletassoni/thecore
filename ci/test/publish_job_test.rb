@@ -1,0 +1,165 @@
+# frozen_string_literal: true
+
+# Tests the publish job of .github/workflows/atom-ci.yml: how it gets the gem server's credential
+# (thecore_devcontainer#106). With target RubyGems and no API key it proves its identity to RubyGems
+# (trusted publishing); with a key it pushes with the key; any other gem server is unchanged. The
+# step scripts are taken from the workflow and run as GitHub runs them (bash -eo pipefail) in an
+# ATOM's checkout, with `curl` and `gem` stand-ins on the PATH; the rest is what the workflow declares.
+require "minitest/autorun"
+require "open3"
+require "tmpdir"
+require "fileutils"
+require "yaml"
+
+class PublishJobTest < Minitest::Test
+  WORKFLOW = File.expand_path("../../.github/workflows/atom-ci.yml", __dir__)
+  # RubyGems' official action, pinned by commit (v2.2.0).
+  CREDENTIAL_ACTION = "rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f"
+
+  def setup
+    @dir = Dir.mktmpdir
+    @atom = File.join(@dir, "atom")
+    @bin = File.join(@dir, "bin")
+    @env = File.join(@dir, "github.env")
+    @calls = File.join(@dir, "calls")
+    FileUtils.mkdir_p([@atom, @bin])
+    File.write(File.join(@atom, "demo_atom.gemspec"), "")
+    # curl -sS --retry 3 -o /dev/null -w '%{http_code}' URL: prints only the status code.
+    stub("curl", %(echo "curl $*" >> "$CALLS"; printf '%s' "${RUBYGEMS_ANSWER:-404}"))
+    # gem build / gem push: records the call and the key it would use.
+    stub("gem", %(echo "gem $* key=${GEM_HOST_API_KEY:-none}" >> "$CALLS"; [ "$1" != build ] || touch demo_atom-3.1.0.gem))
+  end
+
+  def teardown = FileUtils.rm_rf(@dir)
+
+  def stub(name, body)
+    path = File.join(@bin, name)
+    File.write(path, "#!/bin/bash\n#{body}\n")
+    File.chmod(0o755, path)
+  end
+
+  def workflow = YAML.load_file(WORKFLOW)
+  def job = workflow.dig("jobs", "publish")
+  def steps = job.fetch("steps")
+  def step(name) = steps.find { |s| s["name"] == name } || flunk("no step '#{name}' in the publish job")
+
+  # Runs a step's script with these variables (the job's and the earlier steps' GITHUB_ENV).
+  # Out: what it wrote to GITHUB_ENV, its output, its status.
+  def run_step(name, env)
+    File.write(@env, "")
+    full = { "GITHUB_ENV" => @env, "CALLS" => @calls, "PATH" => "#{@bin}:#{ENV.fetch('PATH')}" }.merge(env)
+    out, status = Open3.capture2e(full, "bash", "-eo", "pipefail", "-c", step(name).fetch("run"), chdir: @atom)
+    [File.readlines(@env, chomp: true).to_h { |line| line.split("=", 2) }, out, status]
+  end
+
+  def calls = File.exist?(@calls) ? File.readlines(@calls, chomp: true) : []
+
+  def choose(target:, key: "", answer: "404")
+    run_step("Choose how to publish",
+             { "PUBLISH_TARGET" => target, "RUBYGEMS_AUTH_TOKEN" => key, "version" => "3.1.0",
+               "RUBYGEMS_ANSWER" => answer })
+  end
+
+  # --- Choosing the path ---
+
+  def test_rubygems_without_a_key_publishes_through_trusted_publishing
+    env, out, status = choose(target: "rubygems")
+    assert status.success?, out
+    assert_equal({ "gem_name" => "demo_atom", "publish_with" => "trusted" }, env)
+  end
+
+  def test_rubygems_with_a_key_publishes_with_the_key
+    env, out, status = choose(target: "rubygems", key: "rubygems_0123")
+    assert status.success?, out
+    assert_equal({ "gem_name" => "demo_atom", "publish_with" => "key" }, env)
+  end
+
+  def test_another_gem_server_publishes_as_before_and_asks_rubygems_nothing
+    env, out, status = choose(target: "https://gems.example.com/", key: "server-key")
+    assert status.success?, out
+    assert_equal({ "gem_name" => "demo_atom", "publish_with" => "server" }, env)
+    assert_empty calls
+  end
+
+  def test_a_version_already_on_rubygems_is_not_pushed_again
+    env, out, status = choose(target: "rubygems", answer: "200")
+    assert status.success?, out
+    assert_equal({ "gem_name" => "demo_atom", "publish_with" => "none" }, env)
+    assert_includes out, "demo_atom 3.1.0 is already on RubyGems: not pushing it again"
+    assert_equal ["curl -sS --retry 3 -o /dev/null -w %{http_code} " \
+                  "https://rubygems.org/api/v2/rubygems/demo_atom/versions/3.1.0.json"], calls
+  end
+
+  # --- Pushing the gem ---
+
+  def push(publish_with:, target:, key:)
+    run_step("Publish the gem",
+             { "publish_with" => publish_with, "PUBLISH_TARGET" => target, "GEM_HOST_API_KEY" => key })
+  end
+
+  def test_rubygems_pushes_with_the_credential_it_is_given
+    _env, out, status = push(publish_with: "trusted", target: "rubygems", key: "rubygems_short_lived")
+    assert status.success?, out
+    assert_equal ["gem build ./demo_atom.gemspec key=rubygems_short_lived",
+                  "gem push ./demo_atom-3.1.0.gem key=rubygems_short_lived"], calls
+  end
+
+  def test_another_gem_server_is_pushed_to_its_host
+    _env, out, status = push(publish_with: "server", target: "https://gems.example.com/", key: "server-key")
+    assert status.success?, out
+    assert_includes calls, "gem push --host https://gems.example.com/ ./demo_atom-3.1.0.gem key=server-key"
+  end
+
+  def test_the_key_wins_and_otherwise_the_trusted_credential_is_used
+    assert_equal "${{ secrets.RUBYGEMS_AUTH_TOKEN || env.GEM_HOST_API_KEY }}",
+                 step("Publish the gem").dig("env", "GEM_HOST_API_KEY")
+  end
+
+  def test_nothing_is_pushed_when_rubygems_already_has_the_version
+    assert_includes step("Publish the gem")["if"], "env.publish_with != 'none'"
+  end
+
+  # --- The credential ---
+
+  def test_only_the_trusted_path_asks_rubygems_for_a_credential_with_its_official_action_pinned
+    credential = step("Get a RubyGems credential")
+    assert_equal CREDENTIAL_ACTION, credential["uses"]
+    assert_equal "env.version_exists == 'false' && env.publish_with == 'trusted'", credential["if"]
+    assert_nil credential["with"], "default inputs: trusted publishing on https://rubygems.org"
+    names = steps.map { |s| s["name"] }
+    assert_operator names.index("Choose how to publish"), :<, names.index("Get a RubyGems credential")
+    assert_operator names.index("Get a RubyGems credential"), :<, names.index("Publish the gem")
+  end
+
+  def test_a_refused_credential_says_what_to_register
+    help = step("Say what to register on RubyGems")
+    assert_equal "failure() && steps.credential.outcome == 'failure'", help["if"]
+    _env, out, status = run_step(help["name"], { "gem_name" => "demo_atom", "REPOSITORY" => "someone/demo_atom" })
+    assert status.success?, "it explains; the credential step is the red one: #{out}"
+    assert_match(/\A::error title=No trusted publisher for demo_atom on RubyGems::/, out)
+    ["https://rubygems.org/gems/demo_atom/trusted_publishers", "repository someone/demo_atom",
+     "workflow repository gabrieletassoni/thecore", "workflow file atom-ci.yml", "no environment",
+     "nothing was pushed or tagged"].each { |value| assert_includes out, value }
+  end
+
+  def test_a_refused_credential_leaves_no_version_tag
+    names = steps.map { |s| s["name"] }
+    assert_operator names.index("Get a RubyGems credential"), :<, names.index("Set git tag")
+    ["Set git tag", "Publish the release"].each do |name|
+      refute_match(/always\(\)|failure\(\)|cancelled\(\)/, step(name)["if"], "#{name} runs only after green steps")
+    end
+  end
+
+  # --- Permissions ---
+
+  def test_only_the_publish_job_asks_for_the_identity_token
+    assert_equal({ "contents" => "read" }, workflow["permissions"])
+    assert_equal({ "contents" => "write", "id-token" => "write" }, job["permissions"])
+    others = workflow["jobs"].reject { |name, _| name == "publish" }.select { |_, j| j.key?("permissions") }
+    assert_empty others.keys
+  end
+
+  def test_the_publish_job_runs_only_at_the_release_moment
+    assert_equal "github.event_name == 'push' && github.ref == 'refs/heads/release/3'", job["if"]
+  end
+end

@@ -33,7 +33,9 @@ on:
         default: report-only
     secrets:
       RUBYGEMS_AUTH_TOKEN:
-        description: API key of the publish target, needed only by the release moment.
+        description: >-
+          API key of the publish target, used only by the release moment. Not needed for RubyGems:
+          without it the gem is published through trusted publishing.
         required: false
 
 permissions:
@@ -323,6 +325,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the version tag and create its release
+      # The only job that asks for it: RubyGems trusted publishing (thecore_devcontainer#101).
+      # Every caller grants it (ci/bin/line-callers --require id-token), or GitHub refuses the run.
+      id-token: write
     env:
       PUBLISH_TARGET: ${{ inputs.publish-target }}
     steps:
@@ -402,25 +407,56 @@ jobs:
         run: .atom-ci/ci/bin/github-release draft "$version"
 
       # The gem goes after the draft, the tag after the gem: a failed push leaves no tag behind, so
-      # re-running the workflow retries it (the leftover draft is replaced). A version the target
-      # already has is not pushed again.
-      - name: Publish the gem
+      # re-running the workflow retries it (the leftover draft is replaced). A version RubyGems
+      # already has is not pushed again. The credential (thecore_devcontainer#101): to RubyGems with
+      # no API key from the caller, trusted publishing (the ATOM's repository and this workflow file
+      # are registered on the gem); with a key, the key; any other gem server, its own key.
+      - name: Choose how to publish
         if: env.version_exists == 'false'
         env:
-          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_AUTH_TOKEN }}
+          RUBYGEMS_AUTH_TOKEN: ${{ secrets.RUBYGEMS_AUTH_TOKEN }}
         run: |
           gem_name=$(basename ./*.gemspec .gemspec)
-          gem build ./*.gemspec
-          if [ "$PUBLISH_TARGET" = "rubygems" ]; then
+          echo "gem_name=$gem_name" >> "$GITHUB_ENV"
+          if [ "$PUBLISH_TARGET" != "rubygems" ]; then
+            publish_with=server
+          else
             published=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' \
               "https://rubygems.org/api/v2/rubygems/$gem_name/versions/$version.json") || true
             if [ "$published" = "200" ]; then
               echo "$gem_name $version is already on RubyGems: not pushing it again"
-              exit 0
+              publish_with=none
+            elif [ -n "$RUBYGEMS_AUTH_TOKEN" ]; then
+              publish_with=key
+            else
+              publish_with=trusted
             fi
-            gem push ./*.gem
-          else
+          fi
+          echo "publish_with=$publish_with" >> "$GITHUB_ENV"
+
+      - name: Get a RubyGems credential
+        id: credential
+        if: env.version_exists == 'false' && env.publish_with == 'trusted'
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+
+      - name: Say what to register on RubyGems
+        if: failure() && steps.credential.outcome == 'failure'
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          echo "::error title=No trusted publisher for $gem_name on RubyGems::RubyGems gave no credential to this workflow. Register a GitHub Actions trusted publisher on https://rubygems.org/gems/$gem_name/trusted_publishers (a gem never published: a pending one, https://rubygems.org/profile/oidc/pending_trusted_publishers, gem name $gem_name) with repository $REPOSITORY, workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment. Then re-run this workflow: nothing was pushed or tagged."
+
+      - name: Publish the gem
+        if: env.version_exists == 'false' && env.publish_with != 'none'
+        env:
+          # With no key, the credential the step above exported.
+          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_AUTH_TOKEN || env.GEM_HOST_API_KEY }}
+        run: |
+          gem build ./*.gemspec
+          if [ "$publish_with" = "server" ]; then
             gem push --host "$PUBLISH_TARGET" ./*.gem
+          else
+            gem push ./*.gem
           fi
 
       - name: Set git tag
