@@ -2,7 +2,8 @@ name: Deploy GitHub Pages
 
 # The link check of docs/ (bin/check-docs-links, thecore#57) runs on pull requests and before every
 # deploy, and blocks both. It covers the links to the Workspace guide, on thecore_devcontainer's
-# release/3. Only main/master deploys.
+# release/3; a pull request whose branch also exists in thecore_devcontainer (one change across both
+# repos) reads the guide there. Only main/master deploys, and always checks release/3 first.
 on:
   push:
     branches:
@@ -34,7 +35,12 @@ jobs:
       - name: Check the links of docs/
         env:
           GUIDE_REF: ${{ inputs.guide_ref || 'release/3' }}
-        run: bin/check-docs-links --guide-ref "$GUIDE_REF"
+          PR_BRANCH: ${{ github.head_ref }}
+        run: |
+          if [ -n "$PR_BRANCH" ] && git ls-remote --exit-code https://github.com/gabrieletassoni/thecore_devcontainer "refs/heads/$PR_BRANCH" > /dev/null; then
+            GUIDE_REF=$PR_BRANCH
+          fi
+          bin/check-docs-links --guide-ref "$GUIDE_REF"
 
   deploy:
     needs: links
