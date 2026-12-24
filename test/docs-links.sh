@@ -50,6 +50,15 @@ broken() {
   run 1 "$text" "$desc" "$site" "$@"
 }
 
+# valid <description> <page> <text to append>
+valid() {
+  local site; site=$(mktemp -d -p "$WORK")
+  cp -r "$FIXTURES/site/." "$site"
+  touch "$site/docs/page_(one).md" "$site/docs/a page.md"
+  printf '\n%s\n' "$3" >> "$site/$2"
+  run 0 "every link resolves" "$1" "$site"
+}
+
 echo "=== clean ==="
 run 0 "every link resolves" "the clean fixture passes" "$FIXTURES/site"
 
@@ -64,11 +73,36 @@ broken "an HTML link in Markdown" docs/GUIDE.md '<a href="GONE.md">x</a>' 'link 
 broken "a missing page linked from HTML" docs/GUIDE.html '<a href="GONE.html">x</a>' 'docs/GUIDE.html:11: link GONE.html'
 broken "a table of contents entry without its section" docs/GUIDE.html '<a href="#9-gone">x</a>' 'link #9-gone'
 
+broken "a file of the repository outside docs/" docs/GUIDE.md '[x](../samples/CLAUDE.md)' 'leaves docs/'
+broken "a target with spaces" docs/GUIDE.md '[x](<gone page.md>)' 'link gone page.md'
+broken "a target on the next line" docs/GUIDE.md $'[x](\nGONE.md)' 'link GONE.md'
+broken "a reference definition on two lines" docs/GUIDE.md $'[r]:\n  <gone page.md>' 'link gone page.md'
+broken "an HTML link split over two lines" docs/GUIDE.md $'<a\nhref="GONE.md">x</a>' 'link GONE.md'
+broken "an HTML link split over two lines, in HTML" docs/GUIDE.html $'<a\nhref="GONE.md">x</a>' 'link GONE.md'
+
+echo "=== links next to code ==="
+broken "after a one-line \`\`\`code\`\`\`" docs/GUIDE.md $'```foo```\n[x](GONE.md)' 'link GONE.md'
+broken "after a fence with a shorter one inside" docs/GUIDE.md $'````markdown\n```ruby\n```\n````\n[x](GONE.md)' 'link GONE.md'
+broken "after a fence that an opening line does not close" docs/GUIDE.md $'```\n```ruby\n```\n[x](GONE.md)' 'link GONE.md'
+broken "after a fence in a list item" docs/GUIDE.md $'10. item\n\n    ```sh\n    x\n    ```\n\n[x](GONE.md)' 'link GONE.md'
+broken "after a list item whose fence is not closed" docs/GUIDE.md $'- ```\n  x\n\n[x](GONE.md)' 'link GONE.md'
+
+echo "=== valid links ==="
+valid "balanced parentheses in a target" docs/GUIDE.md '[x](page_(one).md)'
+valid "a target with spaces that exists" docs/GUIDE.md '[x](<a page.md>) and [x](a%20page.md)'
+valid "a bold bare URL" docs/GUIDE.md "**$GUIDE_URL/README.md** and ($GUIDE_URL/README.md)."
+valid "the anchors of underlined headings" docs/GUIDE.md $'First title\n===========\n\nSecond\ntitle\n---\n\n[x](#first-title) [y](#second-title)'
+valid "a link in an HTML comment" docs/GUIDE.md $'<!-- [x](GONE.md) -->\n\n<!--\n```\n<a href="GONE.md">x</a>\n-->'
+valid "a link in a fence inside a fence" docs/GUIDE.md $'````markdown\n```\n[x](GONE.md)\n```\n````'
+valid "a code span over two lines" docs/GUIDE.md $'`some\n[x](GONE.md)`'
+
 echo "=== broken links to the Workspace guide ==="
 broken "a missing guide page" docs/GUIDE.md "[x]($GUIDE_URL/start/gone.md)" "link $GUIDE_URL/start/gone.md"
 broken "a missing anchor in a guide page" docs/GUIDE.md "[x]($GUIDE_URL/start/README.md#gone)" "link $GUIDE_URL/start/README.md#gone"
 broken "a missing guide page linked from HTML" docs/GUIDE.html "<a href=\"$GUIDE_URL/gone.md\">x</a>" "link $GUIDE_URL/gone.md"
 broken "a bare URL to a missing guide page" docs/GUIDE.md "$GUIDE_URL/gone.md" "link $GUIDE_URL/gone.md"
+broken "a guide link with another letter case in the host" docs/GUIDE.md "[x](${GUIDE_URL/github.com\/gabrieletassoni/GitHub.com\/GabrieleTassoni}/gone.md)" "/gone.md does not exist"
+broken "a guide path that leaves the guide" docs/GUIDE.md "[x]($GUIDE_URL/../README.md)" "leaves workspace-guide/"
 broken "a guide link to another branch" docs/GUIDE.md "[x](${GUIDE_URL/release\/3/feature\/x}/README.md)" "not on release/3"
 
 echo "=== the guide's ref ==="

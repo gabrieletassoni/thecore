@@ -2,7 +2,7 @@
 
 ## 1. One `code` heading
 
-See [below](#2-two-things), [the other page](OTHER.md#a-section), [the sample](../samples/CLAUDE.md),
+See [below](#2-two-things), [the other page](OTHER.md#a-section),
 [agents](agents/) and an [external site](https://example.com/never-checked).
 
 Set up with [the Workspace guide](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/README.md),
