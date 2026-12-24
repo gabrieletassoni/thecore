@@ -26,6 +26,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
 | `ci/bin/installation-rescan`, `ci/scripts/installation_rescan.rb` | Installer nightly: re-scan of the latest release's Installation SBOM and its verdict (ADR 0016, private ticket 7554), see "Installer CI" |
 | `ci/gitlab/installations-ci.yml` | Installations CI (GitLab only): the CI of an Installer with several Installations, one chain of jobs, one release and one nightly per Installation (private ticket 7571), see "Installations CI" |
+| `ci/bin/line-callers`, `ci/scripts/line_callers.rb` | Census of the GitHub callers of this line and check of their permissions, see "Callers check" |
 | `.github/workflows/line-ci.yml` | This line's own CI: actionlint + tests of the scripts (`ci/test/`) |
 
 No Redis on this line: PostgreSQL is the only service (ADR 0011 amendment, ADR 0017).
@@ -45,6 +46,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write # the release moment tags and creates the GitHub release
+  id-token: write # the release moment proves its identity to the gem server (trusted publishing)
 jobs:
   atom-ci:
     uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3
@@ -53,6 +55,28 @@ jobs:
     secrets:
       RUBYGEMS_AUTH_TOKEN: ${{ secrets.RUBYGEMS_AUTH_TOKEN }}
 ```
+
+A caller grants `id-token: write` (to the workflow, or to the `atom-ci` job if it sets the job's own
+`permissions:`): GitHub refuses the whole run of a caller that grants a reusable workflow less than
+one of its jobs asks for.
+
+### Callers check
+
+`ci/bin/line-callers` lists every GitHub caller of this line, one per line: repository, branch,
+workflow file, `publish-target`, whether the calling job is granted `id-token: write`, whether it
+passes a key. It finds them by code search for the line's workflow (any owner, default branches) and
+by reading every workflow of the owner's non-archived repositories, on the default branch and the
+`release/*` branches (`--all-branches` reads every branch). It needs `gh` signed in to an account that
+reads the owner's repositories.
+
+```bash
+ci/bin/line-callers                      # the census
+ci/bin/line-callers --require id-token   # exit 1 listing the callers without id-token: write
+ci/bin/line-callers --require no-key     # exit 1 listing the callers that still pass a key
+```
+
+Exit 0 clean, 1 callers breaking a rule (on stderr), 2 a GitHub or argument error. Run it before a
+change to the line that needs something new from its callers.
 
 GitLab, `.gitlab-ci.yml` (the nightly is a pipeline schedule created outside the file):
 
