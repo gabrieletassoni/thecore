@@ -17,32 +17,25 @@
 <!-- TODO: this app's own directory layout beyond the generic Rails/Thecore
      skeleton (docs/GUIDE.md §1 in the thecore repo covers the universal
      conventions — link there, don't restate them here) — which ATOMs live
-     under vendor/submodules/ and what each owns, any host-app-only lib/
+     this app uses and what each owns, any host-app-only lib/
      services, non-standard config/initializers/ files, and so on. -->
 
 ## Changing an ATOM
 
-Every change to an ATOM (a `thecore_*` base gem or one of this app's own engines) is made in its
-`vendor/submodules/<name>` checkout and released, never patched in the installed gem nor worked
-around from this app:
+Every change to an ATOM (a `thecore_*` base gem or one of your own engines) is made in its
+`atoms/<name>` checkout in the Thecore Workspace, next to `apps/`, and released, never patched in the
+installed gem nor worked around from this app:
 
-1. Edit and test in the submodule.
-2. Bump its version (`lib/<name>/version.rb`) and push to its `release/3`, which publishes it.
-   On GitHub, `.github/workflows/gempush.yml` tags the version and pushes it to RubyGems.org; on
-   GitLab, the `build_gem` job runs only when `lib/*/version.rb` changes and pushes to the
-   private gem server in `GITLAB_GEM_REPO_TARGET` (RubyGems.org when it's unset). The gemspec's
-   `allowed_push_host` names that same server.
+1. Edit it on a branch, and try it in this app: `thecore-workspace link <gem> --app <app>`, then
+   `thecore-workspace test <gem>`, then `thecore-workspace unlink <gem>`.
+2. Bump its version (`lib/<name>/version.rb`) and merge into its `release/3`: its pipeline publishes
+   the new version to the server its gemspec's `allowed_push_host` names, when every job is green.
 3. Wait until the new version is on the gem server.
-4. Run `bundle update <gem> --conservative` here.
-5. Commit the new `Gemfile.lock` together with the moved submodule pointer.
+4. Run `bundle update <gem> --conservative` here, and commit the new `Gemfile.lock`.
 
-An ATOM not cloned here yet is added first as a submodule on its release branch:
-`git submodule add -b release/3 <git url> vendor/submodules/<name>`, committed with the change that
-needed it. A new ATOM (`rails generate thecore:atom NAME`) starts as a `path:` entry in the
-`Gemfile`; once its first version is published, replace that entry with the published gem and its
-version constraint (inside the `source "https://<server>/" do ... end` block for a private gem
-server), so this app builds from the gem server like every other ATOM. `thecore:atom` publishes to
-RubyGems.org unless you pass `--gem-host=<server host>`.
+`thecore-workspace add-atom <git url> --app <app>` adds an existing ATOM to the Workspace and to this
+app's `Gemfile`; `thecore-workspace add-atom --new <name>` creates one. The steps in full are in the
+Workspace guide, `docs/guide/` in the Workspace.
 
 ## Key domain models
 
@@ -178,29 +171,21 @@ rails generate migration NAME [fields...]
 rails generate thecore:root_action NAME
 rails generate thecore:member_action NAME
 rails generate thecore:collection_action NAME
-rails generate thecore:atom NAME          # a new ATOM under vendor/submodules/ (see "Changing an ATOM")
 rails thecore:check_practices -- --json   # exits 1 only when an error remains; generators exit 1 when they refuse
 ```
 
 <!-- TODO: any app-specific commands (background job worker, one-off data
      import/export or integration scripts, etc). -->
 
-**Tests use their own database.** The devcontainer sets one `DATABASE_URL`, pointing at the
-development database, and a URL wins over `config/database.yml`. So `test/test_helper.rb`
-replaces whatever database `DATABASE_URL` names with `<app>_test` before the app boots, and
-running tests never touches development data. Keep that block at the top of the helper. `rails
-test` doesn't create a missing database. The first time, or after the `db` volume is
-recreated, create the test database with the URL cut down to the server, so
-`config/database.yml`'s test name applies:
+**Tests use their own database.** In the Thecore Workspace, PostgreSQL is found through the `PG*`
+variables its container sets, with nothing to configure. `config/database.yml` names the databases
+after this app's folder, with `-` turned into `_`: `<app>_dev` and `<app>_test`. Never set
+`DATABASE_URL` in the Workspace: it would win over those names. Create the two databases, empty, with
+`thecore-workspace db create` (`db reset` starts them again), then load the tables:
 
 ```bash
-DATABASE_URL="${DATABASE_URL%/*}" RAILS_ENV=test bin/rails db:test:prepare
+bin/rails db:prepare
 ```
-
-Never run `RAILS_ENV=test bin/rails db:...` with the devcontainer's `DATABASE_URL` unchanged:
-the URL's development database wins and gets purged. The CI samples' test jobs do the same
-thing: a Postgres service, `RAILS_ENV=test`, a `DATABASE_URL` naming only the server, and
-`db:test:prepare` before `rails test`.
 
 ## Security scanning
 
