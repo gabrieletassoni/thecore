@@ -4,7 +4,7 @@ About 14 ATOMs, split between public GitHub (GitHub Actions) and private Bancoli
 
 **Decision**: each thecore major has one **ATOM CI line**, the branch `atom-ci/v<major>` of `gabrieletassoni/thecore` (`atom-ci/v3` serves the ATOMs on `release/3`, `atom-ci/v4` those on `release/4`). It is the only home, for that line, of:
 
-- `.github/workflows/atom-*.yml`: reusable workflows (GitHub requires them in `.github/workflows/`);
+- `.github/workflows/atom-*.yml` and, for host apps, `.github/workflows/host-*.yml`: reusable workflows (GitHub requires them in `.github/workflows/`);
 - `ci/gitlab/*.yml`: the equivalent GitLab job templates;
 - `ci/versions.yml`: postgres and redis images, the Ruby version, the GitLab job image (`vscode-devcontainers-thecore:<major>`), exact `rubocop` / `rubocop-rails` versions, written in GitLab `variables:` syntax;
 - `ci/rubocop.yml`: the shared rubocop base (host app cops, see #30).
@@ -60,6 +60,8 @@ The coverage floor above was the ATOMs' alone, and optional. Host apps now get t
 
 - coverage is below the app's committed `.coverage-floor.yml`;
 - the app has no `.coverage-floor.yml`: the floor is required, and the failing job prints the measured values to commit;
-- the floor is lower than on the base commit (the merge request's diff base, the commit before the push, else the default branch).
+- the floor is lower than on the base commit: a GitHub pull request's base; on the default branch the commit before the push (without a push, the parent commit); on any other branch the merge base with the default branch, so a floor lowered on a branch is red at every push. A base that can't be found fails the job.
 
 The floor is set at adoption to the measured value and only ever raised, by hand. It is never lowered: a drop in coverage is fixed with tests, not with a lower floor.
+
+`host-test.yml` is the line's second reusable workflow. It is separate from `atom-ci.yml` because a host app isn't a gem: it has its own suite, a committed lock, a required floor and no publish job. Its name starts with `host-`, like the GitLab templates for host apps (`ci/gitlab/host-*.yml`), and it follows the same rules: called at `@atom-ci/v<major>`, scripts and versions fetched at the caller's ref, an interface that only grows within the line.

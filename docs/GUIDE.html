@@ -31,7 +31,7 @@
       --radius-sm: 8px;
       --shadow:    0 1px 3px rgba(0,0,0,0.4), 0 8px 32px rgba(0,0,0,0.3);
     }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; scroll-padding-top: 80px; }
     body {
       font-family: var(--sans);
       background: var(--bg);
@@ -255,14 +255,16 @@
     <a href="#2-development-environment">2. Dev environment</a>
     <a href="#3-application-lifecycle">3. App lifecycle</a>
     <div class="toc-sub">
-      <a href="#31-setup-the-devcontainer">3.1 Setup devcontainer</a>
+      <a href="#31-create-or-open-a-workspace">3.1 Create or open a Workspace</a>
       <a href="#32-create-the-main-application">3.2 Create app</a>
+      <a href="#321-the-app-application-template-rails-new--m">3.2.1 App template</a>
       <a href="#33-add-models-to-the-main-application">3.3 Add models</a>
     </div>
     <a href="#4-atom-lifecycle">4. ATOM lifecycle</a>
     <div class="toc-sub">
       <a href="#41-what-is-an-atom">4.1 What is an ATOM</a>
       <a href="#42-create-an-atom">4.2 Create ATOM</a>
+      <a href="#421-the-thecoreatom-generator-terminal-alternative">4.2.1 <code>thecore:atom</code></a>
       <a href="#422-publishing-an-atom-and-changing-it-later">4.2.2 Publish an ATOM</a>
       <a href="#423-the-atom-test-standard-joining-the-atom-ci-line">4.2.3 ATOM test standard</a>
       <a href="#43-add-a-database-migration">4.3 Add migration</a>
@@ -307,6 +309,15 @@
     .then(r => r.text())
     .then(md => {
       document.getElementById('content').innerHTML = marked.parse(md);
+
+      // marked gives headings no id: the anchors GitHub gives them (bin/check-docs-links checks the links to them)
+      const seen = {};
+      document.querySelectorAll('.prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6').forEach(h => {
+        const slug = h.textContent.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').replace(/ /g, '-');
+        const n = seen[slug] = (seen[slug] ?? -1) + 1;
+        h.id = n ? `${slug}-${n}` : slug;
+      });
+      if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
 
       // Highlight active ToC link on scroll
       const headings = document.querySelectorAll('.prose h2, .prose h3');

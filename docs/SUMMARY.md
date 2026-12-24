@@ -37,9 +37,11 @@ Start with **WALKTHROUGH.md** if you are new to Thecore. Use **GUIDE.md** as you
 
 ## Environment setup
 
+The development environment, daily work and releases are documented in the [Workspace guide](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/README.md), in thecore_devcontainer.
+
 | Document | Purpose |
 |---|---|
-| [SETUP_VSCODE.md](SETUP_VSCODE.md) | Why use DevContainers — overview |
-| [SETUP_VSCODE_LINUX.md](SETUP_VSCODE_LINUX.md) | VS Code + Docker setup on Ubuntu 24.04 |
-| [SETUP_VSCODE_WINDOWS.md](SETUP_VSCODE_WINDOWS.md) | VS Code + Docker setup on Windows 11 via WSL (no Docker Desktop) |
-| [SETUP_VSCODE_MACOS.md](SETUP_VSCODE_MACOS.md) | VS Code + Docker setup on macOS |
+| [SETUP_VSCODE.md](SETUP_VSCODE.md) | Pointer to the guide's Start section |
+| [SETUP_VSCODE_LINUX.md](SETUP_VSCODE_LINUX.md) | Pointer to its Linux prerequisites |
+| [SETUP_VSCODE_WINDOWS.md](SETUP_VSCODE_WINDOWS.md) | Pointer to its Windows prerequisites |
+| [SETUP_VSCODE_MACOS.md](SETUP_VSCODE_MACOS.md) | Pointer to its macOS prerequisites |

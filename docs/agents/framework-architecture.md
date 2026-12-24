@@ -116,4 +116,4 @@ The orphan branch `atom-ci/v3` holds the **ATOM CI line** (ADR 0011 and its amen
 
 - Framework GitHub account: `https://github.com/gabrieletassoni` (base ATOMs live here; spot gems are on Bancolini GitLab)
 - DevContainer image: `gabrieletassoni/vscode-devcontainers-thecore:3` (Docker Hub)
-- VS Code extension: Thecore extension (provides "Setup Devcontainer", "Create App", "Create ATOM", "Add Model", etc. commands)
+- VS Code extension: Thecore extension ("Create an App"/"Create an ATOM" run `thecore-workspace add-app --new`/`add-atom --new`; "Add a Model", etc. run the `thecore_generators` generators)
