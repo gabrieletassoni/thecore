@@ -56,6 +56,15 @@ class CoverageFloorBaseTest < Minitest::Test
     assert_includes @stderr, message
   end
 
+  # GitLab's runner checks out as root and the job runs as another user: git refuses the checkout
+  # ("dubious ownership") unless told it is safe. The variable is git's own way to simulate it; the
+  # base is the checked out commit, because a fetch would find the local "origin" owned by another too.
+  def test_a_checkout_owned_by_another_user_is_read
+    code = run_base(github("12/merge").merge("ATOM_CI_FLOOR_BASE" => @second, "GIT_TEST_ASSUME_DIFFERENT_OWNER" => "1"))
+
+    assert_base "line: 82\nbranch: 60\n", @second, code
+  end
+
   # --- a pull request (GitHub) ---
 
   def test_an_explicit_base_wins_over_the_branch

@@ -18,6 +18,10 @@ set -euo pipefail
 out="${1:?usage: coverage-floor-base <out file>}"
 rm -f "$out"
 
+# The checkout may belong to another user than the job's (GitLab's runner clones as root): git would
+# refuse it ("dubious ownership").
+git() { command git -c safe.directory='*' "$@"; }
+
 no_base() {
   echo "No base commit: $1. The lowered-floor check could not run." >&2
   exit 2
