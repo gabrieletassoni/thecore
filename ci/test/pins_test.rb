@@ -103,6 +103,44 @@ class PinsTest < Minitest::Test
                    %(gem "private_domain_atom": `git:`)
   end
 
+  def test_an_atom_from_any_other_git_shorthand_or_block_is_refused
+    host <<~RUBY
+      git_source(:forge) { |repo| "https://forge.example.invalid/\#{repo}.git" }
+      gem "thecore_settings", "~> 3.7", gitlab: "group/thecore_settings"
+      gem "thecore_ui_commons", "~> 3.8", bitbucket: "team/thecore_ui_commons"
+      gem "thecore_download_documents", "~> 3.0", gist: "4815162342"
+      gem "thecore_print_commons", "~> 3.0", forge: "group/thecore_print_commons"
+      github "gabrieletassoni/thecore_auth_commons" do
+        gem "thecore_auth_commons", "~> 3.19"
+      end
+      gem "some_fork", forge: "someone/some_fork"
+    RUBY
+
+    out = assert_refused %(gem "thecore_settings": `gitlab:`), %(gem "thecore_ui_commons": `bitbucket:`),
+                         %(gem "thecore_download_documents": `gist:`), %(gem "thecore_print_commons": `forge:`),
+                         %(gem "thecore_auth_commons": `github` block)
+    refute_includes out, "some_fork", "a third-party gem keeps its own origin"
+  end
+
+  # Its gems can't be told from the public ones, and Bundler looks every name up on both servers.
+  # The URL may hold credentials: it is never printed.
+  def test_a_private_source_without_a_block_is_refused
+    write "Gemfile", <<~RUBY
+      source "https://rubygems.org"
+      source "https://user:s3cret@gems.example.invalid/"
+      gem "private_domain_atom", "~> 3.2"
+    RUBY
+
+    out = assert_refused %(Gemfile:2: private `source` without a block; put its gems inside `source "…" do … end`)
+    refute_includes out, "s3cret"
+  end
+
+  def test_a_gems_rb_is_read_as_the_gemfile
+    write "gems.rb", %(source "https://rubygems.org"\ngem "thecore_settings", "3.7.3"\n)
+
+    assert_refused %(gems.rb:2: gem "thecore_settings": exact pin "3.7.3")
+  end
+
   def test_a_per_gem_source_is_refused_for_any_gem
     host <<~RUBY
       gem "some_tool", "~> 1.0", source: "https://rubygems.org"
@@ -171,6 +209,29 @@ class PinsTest < Minitest::Test
     refute_includes out, "jwt", "a third-party gem keeps its own pin"
   end
 
+  # Whatever way the gemspec writes it, the violation names file, line and gem.
+  def test_a_gemspec_dependency_is_located_in_any_spelling
+    atom <<~RUBY
+      %w[thecore_settings].each { |name| spec.add_dependency name, ">= 3.7" }
+      spec.add_development_dependency(
+        %q(thecore_ui_commons), "3.8.1")
+      spec.dependencies << Gem::Dependency.new("thecore_auth_commons", ">= 3.1")
+    RUBY
+
+    assert_refused %(demo_atom.gemspec:8: dependency "thecore_settings": open-ended ">= 3.7"),
+                   %(demo_atom.gemspec:9: dependency "thecore_ui_commons": exact pin),
+                   %(demo_atom.gemspec: dependency "thecore_auth_commons": open-ended ">= 3.1")
+  end
+
+  # Bare is only for a dependency the gemspec pins: any other gem would be pinned nowhere.
+  def test_a_bare_private_gem_the_gemspec_does_not_depend_on_is_refused_in_an_atom
+    atom %(spec.add_dependency "private_domain_atom", "~> 3.0"),
+         %(source "#{PRIVATE}" do\n  gem "private_domain_atom"\n  gem "private_dev_atom"\nend)
+
+    out = assert_refused %(gem "private_dev_atom": unpinned; write "~> MAJOR.MINOR")
+    refute_includes out, %("private_domain_atom")
+  end
+
   # --- the pre-release form of a new major ---
 
   PRE = %(gem "thecore_backend_commons", ">= 4.0.0.pre.1", "< 5")
@@ -196,6 +257,14 @@ class PinsTest < Minitest::Test
   end
 
   # --- nothing to check ---
+
+  def test_an_argument_is_refused_not_ignored
+    host %(gem "model_driven_api", "~> 3.13")
+    out, status = Open3.capture2e(CLEAN, JOB, "../another_app", chdir: @dir)
+
+    assert_equal 2, status.exitstatus, out
+    assert_includes out, "usage: pins"
+  end
 
   def test_a_folder_without_gemfile_or_gemspec_is_told_apart_from_a_clean_one
     out, status = run_job

@@ -15,8 +15,9 @@
 #   atom-ci-host-test  ci/bin/host-test: `bin/rails test` on the line's Postgres with SimpleCov
 #                      line + branch (ci/coverage/start.rb); red when the suite fails, when coverage
 #                      is below the floor, when the floor file is missing or lowered from the base
-#                      commit's (merge request diff base, commit before the push, else the default
-#                      branch). JUnit report (when the suite writes one) and coverage/ as artifacts.
+#                      commit's (ci/bin/coverage-floor-base: on the default branch the commit
+#                      before the push, on any other branch the merge base with the default one, which
+#                      completes a shallow checkout's history). JUnit report (when the suite writes one) and coverage/ as artifacts.
 #
 # A host whose suite needs more (another service, a Node build) extends the job in its own file;
 # `services` is a list, so it repeats the Postgres entry.

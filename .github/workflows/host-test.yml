@@ -2,7 +2,8 @@
 # ci/gitlab/host-test.yml, same script (ci/bin/host-test): `bin/rails test` on the line's Postgres
 # with the ATOMs' SimpleCov setup, red when the suite fails, when coverage is below the floor the
 # host commits in .coverage-floor.yml, when that file is missing, or when a floor is lower than on
-# the base commit (the pull request's base, else the commit before the push, else the default branch).
+# the base commit (the pull request's base; on a push to the default branch the commit before it, to
+# any other branch its merge base with the default one: ci/bin/coverage-floor-base).
 #
 # A host's caller, next to its other jobs:
 #
@@ -41,6 +42,8 @@ jobs:
         run: |
           caller_file="${CALLER#"$REPOSITORY"/}"
           caller_file="${caller_file%%@*}"
+          # Same pattern as ci/bin/line-ref, which can't be fetched before the ref is known (as in
+          # atom-ci.yml).
           ref="$(sed -nE 's#.*gabrieletassoni/thecore/\.github/workflows/host-test\.yml@([^[:space:]"'"'"']+).*#\1#p' \
             "$caller_file" | head -n 1)"
           if [ -z "$ref" ]; then
@@ -85,8 +88,9 @@ jobs:
       CI: "true"
       JUNIT_REPORT_DIR: ${{ github.workspace }}/tmp/junit
       ATOM_CI_RUBY_VERSION: ${{ needs.versions.outputs.ruby-version }}
-      # The base commit of the lowered-floor check (ci/bin/coverage-floor-base).
-      ATOM_CI_FLOOR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      # What the lowered-floor check finds its base commit from (ci/bin/coverage-floor-base).
+      ATOM_CI_FLOOR_BASE: ${{ github.event.pull_request.base.sha }}
+      ATOM_CI_BEFORE_SHA: ${{ github.event.before }}
       ATOM_CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - uses: actions/checkout@v7
