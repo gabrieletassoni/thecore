@@ -2,35 +2,74 @@
 # Writes a host app's .coverage-floor.yml as it is on the base commit to <out file>, for the host
 # test job's lowered-floor check (ci/bin/host-test, thecore#55). Runs in the CI checkout.
 #   coverage-floor-base <out file>
-# The base is the first of these that names a commit, fetched from origin when the (shallow)
-# checkout lacks it: ATOM_CI_FLOOR_BASE (the GitHub workflow sets the pull request's base or the
-# commit before the push), GitLab's CI_MERGE_REQUEST_DIFF_BASE_SHA and CI_COMMIT_BEFORE_SHA, then
-# the default branch (ATOM_CI_DEFAULT_BRANCH or CI_DEFAULT_BRANCH; a new branch, a schedule).
-# A base without the file writes nothing (the adoption). No base found: exit 2, nothing written.
+# The base commit, fetched from origin when the (shallow) checkout lacks it:
+#   - a GitHub pull request: its base (ATOM_CI_FLOOR_BASE, set by the workflow; wins when set);
+#   - the default branch: the commit before the push (CI_COMMIT_BEFORE_SHA, or ATOM_CI_BEFORE_SHA on
+#     GitHub); without a push (a schedule, a run started by hand) HEAD's first parent;
+#   - any other branch: the merge base of HEAD and the default branch, so a floor lowered on the
+#     branch is red at every push, not only at the one that lowers it. Needs the whole history: a
+#     shallow checkout is completed, since a cut one could name an older base.
+# The branch is CI_COMMIT_BRANCH or GitHub's GITHUB_REF_NAME, the default one CI_DEFAULT_BRANCH or
+# ATOM_CI_DEFAULT_BRANCH. A base without the file, or no base because HEAD is the repo's first
+# commit, writes nothing (the adoption).
+#
+# Exit 0 base found (or the adoption), 2 no base commit found (stderr says why), nothing written.
 set -euo pipefail
 out="${1:?usage: coverage-floor-base <out file>}"
 rm -f "$out"
 
-for candidate in "${ATOM_CI_FLOOR_BASE:-}" "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" "${CI_COMMIT_BEFORE_SHA:-}" \
-  "${ATOM_CI_DEFAULT_BRANCH:-}" "${CI_DEFAULT_BRANCH:-}"; do
-  [ -n "$candidate" ] || continue
-  [[ "$candidate" =~ ^0+$ ]] && continue
-  if commit="$(git rev-parse --verify --quiet "$candidate^{commit}")"; then
-    :
-  elif git fetch --quiet --depth 1 origin "$candidate" 2>/dev/null; then
-    commit="$(git rev-parse FETCH_HEAD)"
-  else
-    echo "Base candidate $candidate not found, trying the next one."
-    continue
-  fi
-  if git cat-file -e "$commit:.coverage-floor.yml" 2>/dev/null; then
-    git show "$commit:.coverage-floor.yml" > "$out"
-    echo "Base floor: .coverage-floor.yml at $commit ($candidate)."
-  else
-    echo "Base $commit ($candidate) has no .coverage-floor.yml: nothing to compare (the adoption)."
-  fi
-  exit 0
-done
+no_base() {
+  echo "No base commit: $1. The lowered-floor check could not run." >&2
+  exit 2
+}
 
-echo "No base commit found (ATOM_CI_FLOOR_BASE, CI_MERGE_REQUEST_DIFF_BASE_SHA, CI_COMMIT_BEFORE_SHA, ATOM_CI_DEFAULT_BRANCH, CI_DEFAULT_BRANCH): the lowered-floor check could not run."
-exit 2
+# Prints the commit a sha names, fetching it when the checkout lacks it.
+commit_of() {
+  git rev-parse --verify --quiet "$1^{commit}" && return
+  git fetch --quiet --depth 1 origin "$1" 2>/dev/null && git rev-parse FETCH_HEAD
+}
+
+# HEAD's first parent as the commit records it: a shallow checkout hides it from `HEAD^`.
+first_parent() { git cat-file commit HEAD | awk '/^$/ { exit } /^parent / { print $2; exit }'; }
+
+merge_base_with() {
+  local depth=()
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then depth=(--unshallow); fi
+  git fetch --quiet "${depth[@]}" origin "refs/heads/$1" || no_base "the branch $1 can't be fetched"
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then no_base "the history can't be completed"; fi
+  commit="$(git merge-base HEAD FETCH_HEAD)" || no_base "HEAD has no history in common with $1"
+}
+
+branch="${CI_COMMIT_BRANCH:-}"
+if [ -z "$branch" ] && [ "${GITHUB_REF_TYPE:-}" = branch ]; then branch="${GITHUB_REF_NAME:-}"; fi
+default_branch="${ATOM_CI_DEFAULT_BRANCH:-${CI_DEFAULT_BRANCH:-}}"
+before="${ATOM_CI_BEFORE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
+if [[ "$before" =~ ^0+$ ]]; then before=""; fi
+
+if [ -n "${ATOM_CI_FLOOR_BASE:-}" ]; then
+  what="the pull request's base"
+  commit="$(commit_of "$ATOM_CI_FLOOR_BASE")" || no_base "$what $ATOM_CI_FLOOR_BASE can't be fetched"
+elif [ -z "$default_branch" ]; then
+  no_base "the default branch is unknown (CI_DEFAULT_BRANCH, ATOM_CI_DEFAULT_BRANCH)"
+elif [ "$branch" != "$default_branch" ]; then
+  what="the merge base with $default_branch"
+  merge_base_with "$default_branch"
+elif [ -n "$before" ]; then
+  what="the commit before the push"
+  commit="$(commit_of "$before")" || no_base "$what $before can't be fetched"
+else
+  what="the parent commit, no push to compare with"
+  parent="$(first_parent)"
+  if [ -z "$parent" ]; then
+    echo "HEAD is the first commit: no base floor to compare with (the adoption)."
+    exit 0
+  fi
+  commit="$(commit_of "$parent")" || no_base "HEAD's parent $parent can't be fetched"
+fi
+
+if git cat-file -e "$commit:.coverage-floor.yml" 2>/dev/null; then
+  git show "$commit:.coverage-floor.yml" > "$out"
+  echo "Base floor: .coverage-floor.yml at $commit ($what)."
+else
+  echo "Base $commit ($what) has no .coverage-floor.yml: nothing to compare (the adoption)."
+fi

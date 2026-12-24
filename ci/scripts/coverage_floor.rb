@@ -43,6 +43,9 @@ end
 
 def percent(value) = format("%.2f%%", value)
 
+# The floor to commit for a measured coverage: its first two decimals, never rounded up above it.
+def committable(key, value) = "#{key}: #{(value * 100).floor / 100.0}"
+
 required = false
 base_path = nil
 args = ARGV.dup
@@ -90,19 +93,12 @@ METRICS.each do |key, label|
   failed = true
 end
 
-if required
-  missing = METRICS.keys.reject { |key| floors.key?(key) }
-  if missing.size == METRICS.size
-    measured = METRICS.keys.map { |key| "#{key}: #{(coverage[key] * 100).floor / 100.0}\n" }.join
-    puts "No coverage floor in #{File.basename(floor_path)}: commit the measured values as the floor (raise them by hand later):"
-    puts measured
-    failed = true
-  else
-    missing.each do |key|
-      puts "No #{key} floor in #{File.basename(floor_path)}: commit `#{key}: #{(coverage[key] * 100).floor / 100.0}`"
-      failed = true
-    end
-  end
+missing = required ? METRICS.keys - floors.keys : []
+if missing.any?
+  what = missing.size == METRICS.size ? "coverage" : missing.first
+  puts "No #{what} floor in #{File.basename(floor_path)}: commit the measured values as the floor (raise them by hand later):"
+  puts(missing.map { |key| committable(key, coverage[key]) })
+  failed = true
 end
 
 exit(failed ? 1 : 0)
