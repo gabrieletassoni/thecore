@@ -41,7 +41,7 @@ The `config.app_generators.orm :thecore` mechanism a gem's Railtie registers so 
 _Avoid_: generator override, ORM hook (ambiguous with Rails' own `--orm` flag)
 
 **Generator context**:
-Whether a generator invocation is scoped to the host app or to a specific ATOM, detected from the invoking terminal's working directory (mirroring the code extension's `workspaceContext.js` gemspec-presence check under `vendor/submodules/`), with an explicit `--atom=NAME` override for scripted/CI invocations. Determines where generated files (models, migrations, concerns) land.
+Whether a generator invocation is scoped to the host app or to a specific ATOM, given by `--atom=NAME` (an ATOM of the Thecore Workspace's `atoms/`, or its worktree in `worktrees/`), otherwise detected from the invoking terminal's working directory. Determines where generated files (models, migrations, concerns) land.
 _Avoid_: workspace context (that's the extension's own internal term), invocation mode
 
 **Installation SBOM**:
@@ -81,7 +81,7 @@ The result of one security check (dependency audit, static analysis, secret dete
 _Avoid_: scan log, audit output, scan artifact
 
 **thecore_generators**:
-The dedicated gem hosting all of thecore's Rails-native scaffolding: the generator hook for Model/Migration, the inverse-association wiring, the `thecore:check_practices` rake task (JSON output, `--fix` flag — see ADR 0004), and the Root/Member Action generators. The ATOM generator, the application-creation template (invoked via `rails new -m`, not a generator), and Collection Action support remain a later, unscoped phase. See ADR 0002 and ADR 0004.
+The dedicated gem hosting all of thecore's Rails-native scaffolding: the generator hook for Model/Migration, the inverse-association wiring, the `thecore:check_practices` rake task (JSON output, `--fix` flag — see ADR 0004), the Root/Member/Collection Action generators, the ATOM generator (`thecore:atom`, also the `thecore-atom` executable) and the App template (invoked via `rails new -m`, not a generator). The Workspace's `add-app --new` and `add-atom --new` run the last two. See ADR 0002, 0005 and 0006.
 _Avoid_: thecore generator, scaffolding gem
 
 **Violation** (as checked by `thecore:check_practices`):
