@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Test job of a host app (thecore#55), identical on GitHub and GitLab: the app's minitest suite
+# (`bin/rails test`) on the PostgreSQL service described by PG* variables, measured with the ATOMs'
+# SimpleCov setup (ci/coverage/start.rb, line + branch) and gated by the floor the app commits in
+# .coverage-floor.yml: required, never below it, never lower than on the base commit
+# (ci/bin/coverage-floor-base). The host's Gemfile and Gemfile.lock are never written.
+#
+# Exit 0 green; 1 the suite fails, or the floor is missing, not reached or lowered; 2 the check could
+# not run: no base commit, no coverage data, or a floor file that can't be read. A step before the
+# suite that fails (bundle install, db:prepare) ends the job with its own status.
+set -euo pipefail
+line_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=../lib/suite.sh
+. "$line_dir/ci/lib/suite.sh"
+
+prepare_suite
+# The resolution starts from the committed lock, so the suite runs the host's own versions.
+if [ -f Gemfile.lock ]; then cp Gemfile.lock Gemfile.atom-ci.lock; fi
+# The job's Gemfile differs from the committed one: a frozen bundle would refuse it.
+export BUNDLE_FROZEN=false BUNDLE_DEPLOYMENT=false
+
+bundle install --jobs 4 --retry 3
+bundle exec bin/rails db:prepare
+
+run_suite bin/rails test
+
+base_floor="$(mktemp)"
+trap 'rm -f "$base_floor"' EXIT
+"$line_dir/ci/bin/coverage-floor-base" "$base_floor"
+report_coverage --required --base "$base_floor"

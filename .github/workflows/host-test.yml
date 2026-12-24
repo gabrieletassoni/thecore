@@ -1,0 +1,116 @@
+# ATOM CI line atom-ci/v3, GitHub side: the test job of a host app (thecore#55). Equivalent of
+# ci/gitlab/host-test.yml, same script (ci/bin/host-test): `bin/rails test` on the line's Postgres
+# with the ATOMs' SimpleCov setup, red when the suite fails, when coverage is below the floor the
+# host commits in .coverage-floor.yml, when that file is missing, or when a floor is lower than on
+# the base commit (the pull request's base; on a push to the default branch the commit before it, to
+# any other branch its merge base with the default one: ci/bin/coverage-floor-base).
+#
+# A host's caller, next to its other jobs:
+#
+#   jobs:
+#     test:
+#       uses: gabrieletassoni/thecore/.github/workflows/host-test.yml@atom-ci/v3
+#
+# Caller interface: only grows within the line (new inputs default to the old behaviour).
+name: Host test (atom-ci/v3)
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Versions
+    runs-on: ubuntu-latest
+    outputs:
+      line-ref: ${{ steps.ref.outputs.line-ref }}
+      postgres-image: ${{ steps.versions.outputs.ATOM_CI_POSTGRES_IMAGE }}
+      ruby-version: ${{ steps.versions.outputs.ATOM_CI_RUBY_VERSION }}
+    steps:
+      - name: Check out the host app
+        uses: actions/checkout@v7
+
+      # The caller's `uses: …/host-test.yml@<ref>` names the line ref; the scripts and versions are
+      # fetched at that same ref, so a work branch of the line is tried as a whole.
+      - name: Find the line ref in the caller
+        id: ref
+        env:
+          CALLER: ${{ github.workflow_ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          caller_file="${CALLER#"$REPOSITORY"/}"
+          caller_file="${caller_file%%@*}"
+          # Same pattern as ci/bin/line-ref, which can't be fetched before the ref is known (as in
+          # atom-ci.yml).
+          ref="$(sed -nE 's#.*gabrieletassoni/thecore/\.github/workflows/host-test\.yml@([^[:space:]"'"'"']+).*#\1#p' \
+            "$caller_file" | head -n 1)"
+          if [ -z "$ref" ]; then
+            echo "::error::No host-test reference found in $caller_file"
+            exit 1
+          fi
+          echo "line-ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the line
+        uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ steps.ref.outputs.line-ref }}
+          path: .atom-ci
+
+      - name: Read ci/versions.yml
+        id: versions
+        run: .atom-ci/ci/bin/versions-to-output | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    name: Test suite
+    needs: versions
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ${{ needs.versions.outputs.postgres-image }}
+        env:
+          POSTGRES_PASSWORD: postgres # Throwaway service container, gone with the job.
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      RAILS_ENV: test
+      CI: "true"
+      JUNIT_REPORT_DIR: ${{ github.workspace }}/tmp/junit
+      ATOM_CI_RUBY_VERSION: ${{ needs.versions.outputs.ruby-version }}
+      # What the lowered-floor check finds its base commit from (ci/bin/coverage-floor-base).
+      ATOM_CI_FLOOR_BASE: ${{ github.event.pull_request.base.sha }}
+      ATOM_CI_BEFORE_SHA: ${{ github.event.before }}
+      ATOM_CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: ${{ needs.versions.outputs.line-ref }}
+          path: .atom-ci
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ needs.versions.outputs.ruby-version }}
+      - name: Host app tests and coverage
+        run: .atom-ci/ci/bin/host-test
+      - name: Keep the JUnit and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            tmp/junit/
+            coverage/
+          include-hidden-files: true
+          if-no-files-found: ignore

@@ -1,0 +1,16 @@
+# The ATOM gem names the pin check (ci/bin/pins) knows: the public Thecore gems of this line.
+# A private ATOM is recognised instead by being inside the private server's `source … do` block
+# of the repo's Gemfile. One name per line; add a public ATOM here when it joins the line.
+model_driven_api
+rails_admin_selectize
+thecore_auth_commons
+thecore_backend_commons
+thecore_background_jobs
+thecore_dataentry_commons
+thecore_download_documents
+thecore_generators
+thecore_print_commons
+thecore_settings
+thecore_tcp_debug
+thecore_ui_commons
+thecore_ui_rails_admin

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Pin check of the ATOM CI line, identical on GitHub and GitLab, for ATOMs and host apps
+# (thecore#54, thecore_devcontainer#67 point 7): one way to pin an ATOM. Reads the repo's Gemfile
+# and *.gemspec in the working directory; no bundle, no network, no token.
+#
+# Takes no arguments. Exit 0 clean, 1 violations (listed), 2 nothing to check, a file that can't be
+# read or an argument.
+set -euo pipefail
+exec ruby "$(cd "$(dirname "$0")/.." && pwd)/scripts/pin_check.rb" "$@"

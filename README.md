@@ -5,19 +5,22 @@ the line's files; documentation, ADRs and samples live on `master`.
 
 | File | What it is |
 | --- | --- |
-| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security` + `practices`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
-| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus Secret Detection (blocking), report-only SAST and `atom-ci-security-summary` |
-| `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, `atom-ci-practices`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
+| `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security` + `practices` + `pins`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
+| `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus Secret Detection (blocking), report-only SAST and `atom-ci-security-summary` |
+| `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
+| `ci/lib/suite.sh` | What the two test jobs (`ci/bin/test`, `ci/bin/host-test`) share: the environment, SimpleCov on top of the Gemfile, the coverage report |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
 | `ci/bin/github-release` | GitHub release evidence (ADR 0016): `draft` before the gem push (SBOM, `.sha256`, JUnit report, Security reports), `publish` after it |
 | `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256`, JUnit report and Security reports into the Generic package registry, and the GitLab Release linking them |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
+| `ci/bin/host-test`, `ci/bin/coverage-floor-base`, `ci/gitlab/host-test.yml`, `.github/workflows/host-test.yml` | Test job of a host app (thecore#55): the same SimpleCov setup, a required floor in `.coverage-floor.yml` that is never lowered, see "Host apps: test job and coverage floor" |
 | `ci/bin/security`, `ci/scripts/{moment,security_verdict,bundler_audit_ignores,security_summary}.rb` | Security job: CI moment, brakeman / bundler-audit policy, ignore-entry expiry, GitLab report summary |
 | `ci/bin/practices` | Practices job (ADR 0020), ATOMs and host apps: the reloadable classes check of the pinned thecore_generators |
+| `ci/bin/pins`, `ci/scripts/pin_check.rb`, `ci/atom-gems.txt` | Pin check (thecore#54), ATOMs and host apps: one way to pin an ATOM in the Gemfile and gemspecs, see "Pins" |
 | `ci/gitlab/npm-scope.yml`, `ci/bin/npm-scope`, `ci/scripts/npm_scope_check.rb` | npm scope job of a frontend (GitLab only, private ticket 7904): every `@dev/*` package comes from `devops.bancolini.com`, see "npm scope" |
 | `ci/bin/security-reports` | Publish step and nightly: completes `security-reports/` with the licence report and GitLab's SAST / Secret Detection reports (Security reports, thecore#53) |
 | `ci/gitlab/installer-ci.yml`, `ci/bin/installation-sbom`, `ci/scripts/installation_sbom.rb`, `ci/bin/sbom-validate`, `ci/scripts/sbom_validate.rb`, `ci/schemas/cyclonedx-1.7/` | Installer CI (GitLab only): the Installation SBOM of an installer release (ADR 0016), see "Installer CI" |
@@ -69,13 +72,70 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 
 | Moment | GitHub | GitLab | Jobs |
 | --- | --- | --- | --- |
-| Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, licences |
-| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, licences, then publish only if all are green |
-| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
+| Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, pins, licences |
+| Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, pins, licences, then publish only if all are green |
+| Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, pins, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
 SimpleCov on top of the ATOM's Gemfile and fails below the floor in `.coverage-floor.yml`
 (`line:` / `branch:` percentages) when the ATOM commits one.
+
+## Host apps: test job and coverage floor (thecore#55)
+
+A host app runs its suite with the ATOMs' coverage setup and a blocking floor, from the line's own
+test job instead of one of its own:
+
+```yaml
+# GitLab, .gitlab-ci.yml (next to ci/gitlab/host-security.yml)
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-test.yml
+```
+
+```yaml
+# GitHub, a job of the host's workflow
+jobs:
+  test:
+    uses: gabrieletassoni/thecore/.github/workflows/host-test.yml@atom-ci/v3
+```
+
+`ci/bin/host-test` (`atom-ci-host-test` on GitLab, stage `test`, every branch pipeline; job `test`
+of the GitHub workflow) runs `bin/rails db:prepare` and `bin/rails test` on the line's Postgres
+(`PG*` variables, so the host's `config/database.yml` test entry reads them, and no
+`DATABASE_URL`), with SimpleCov added on top of the host's Gemfile (`Gemfile.atom-ci`, its lock
+seeded from the committed `Gemfile.lock`; the host's own files are never written) and started by
+`ci/coverage/start.rb` in every process, `{app,lib}/**/*.rb`, line + branch. It is red when:
+
+- the suite fails;
+- line or branch coverage is below the floor in `.coverage-floor.yml`;
+- `.coverage-floor.yml` is missing or lacks `line:` or `branch:`: the job prints the measured values
+  to commit;
+- a floor is lower than on the base commit, or gone (the file deleted, a key dropped). A base
+  without the file is the adoption. No base found is red too (exit 2): the check never passes unrun.
+
+The base commit (`ci/bin/coverage-floor-base`, fetched when the shallow checkout lacks it) is:
+
+| Run | Base |
+| --- | --- |
+| GitHub pull request | the pull request's base |
+| Push to the default branch | the commit before the push |
+| Default branch without a push (schedule, started by hand) | the parent commit |
+| Any other branch, both platforms (GitLab has no merge request pipeline here) | the merge base with the default branch |
+
+On a branch the base is where it left the default branch, or last merged it, so a lowered floor is red
+at every push until it is restored, and a floor raised meanwhile on the default branch is not taken for
+one the branch lowered. Finding it completes a shallow checkout's history, once per run.
+
+A floor is raised by hand, in its own commit or with the change that earns it, never lowered. A
+suite that needs more than Postgres (another service, a Node build) extends `atom-ci-host-test` in
+the host's file; on GitHub such a host runs `ci/bin/host-test` from a job of its own with the
+workflow's environment (`PG*`, `ATOM_CI_FLOOR_BASE`, `ATOM_CI_BEFORE_SHA`, `ATOM_CI_DEFAULT_BRANCH`;
+copy the values from `.github/workflows/host-test.yml`).
+
+Adoption is one change to the line (this job), then one sweep across host apps: each host includes
+the file (or calls the workflow), drops its own test job (a GitLab `build` with its own `needs` lists
+`atom-ci-host-test` instead), runs the job once and commits `.coverage-floor.yml` with the values it
+printed. New host apps get it from the generators from their first commit.
 
 ## Gem SBOM
 
@@ -231,13 +291,14 @@ include:
   - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
 ```
 
-It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), the SAST (report-only)
+It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), `atom-ci-pins` (see Pins), the SAST (report-only)
 and Secret Detection (blocking) templates (the host drops its own includes of them and any `SAST_DISABLED` /
 `SECRET_DETECTION_DISABLED` on schedules), `atom-ci-security-summary` and, at nightly,
 `atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` job as optional).
-Nothing else: the host keeps its tests, `sbom`, `licences`, build, release and deploy jobs. The
+Nothing else: the host keeps its `sbom`, `licences`, build, release and deploy jobs, and its tests
+run in `atom-ci-host-test` (see "Host apps: test job and coverage floor"). The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
-the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices` and `secret_detection`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
+the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
 an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
 `bundle lock` resolves against the host's gem servers: the `BUNDLE_*` credentials its build uses
 must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and
@@ -261,6 +322,96 @@ It runs the check of `thecore_generators` at `ATOM_CI_THECORE_GENERATORS_VERSION
 needs neither the gem nor a bundle. ATOMs and host apps have it at every moment
 (`atom-ci-practices`, GitHub `practices`). It blocks: no gem is published and no image is
 built while it is red.
+
+## Pins
+
+One way to pin an ATOM ([thecore_devcontainer#67](https://github.com/gabrieletassoni/thecore_devcontainer/issues/67)),
+checked by `ci/bin/pins` on the repo's `Gemfile` (or `gems.rb`) and root `*.gemspec`: no bundle, no
+network, no token. ATOMs and host apps have it at every moment (`atom-ci-pins`, GitHub `pins`). It
+blocks: no gem is published and no image is built while it is red.
+
+> **Merging this check into `atom-ci/v3` waits for the migration sweeps, or goes together with them.**
+> Every caller runs the line at that ref, so the job blocks all of them from the merge on. A repo that
+> still writes `"~> 3"`, `">= 3.2", "< 4"`, an exact or a patch-level pin, or takes an ATOM from
+> `path:`/`git:`, goes red at its next pipeline (the nightly included) and can't release until its pins
+> are rewritten. Run `ci/bin/pins` on every ATOM and host app first.
+
+An ATOM is a gem named in `ci/atom-gems.txt` (the public Thecore gems of the line) or a gem of a private
+`source "…" do … end` block of the Gemfile (any source but rubygems.org). The one allowed form:
+
+```ruby
+# Gemfile of a host app: only the ATOMs it uses directly; private ones inside their server's block
+gem "model_driven_api", "~> 3.26"
+source "https://<private gem server>/" do
+  gem "domain_atom", "~> 3.2"
+end
+
+# gemspec of an ATOM depending on an ATOM
+spec.add_dependency "thecore_settings", "~> 3.7"
+```
+
+It is red, naming file, line and gem, on:
+
+- an ATOM from `path:`, `git:`, `github:`, `gitlab:`, `bitbucket:`, `gist:`, a shorthand the Gemfile
+  defines with `git_source`, or inside a `path`/`git`/`github` block;
+- an ATOM pinned exactly (`"3.2.1"`, `"= 3.2.1"`), at patch level (`"~> 3.2.1"`, or a `">= 3.2.1"`
+  floor added to `"~> 3.2"`), only by major (`"~> 3"`), by range (`">= 3.2", "< 4"`), open-ended
+  (`">= 3.2"`), or not at all. The floor is the oldest minor whose features the repo uses; `Gemfile.lock`
+  holds the exact version and `bundle update <gem> --conservative` moves it;
+- a per-gem `source:` on any gem, ATOM or not: private gems go inside their server's block (it keeps private
+  names off the public default source);
+- a source other than rubygems.org without a block: the block form is required, for the same reason.
+
+In an ATOM's Gemfile (one that calls `gemspec`), a bare `gem "NAME"` inside the private block is allowed
+when NAME is a dependency in the gemspec: the line only says where it comes from, and its version is the
+gemspec's. Any other private gem is pinned there. Third-party gems keep their own pins.
+
+What it can't see:
+
+- the Gemfile is evaluated, so of an `if` (on an environment variable, on a file) only the branch this
+  run takes is checked;
+- a private ATOM is known only from the Gemfile's private block. One named only in a gemspec is not
+  recognised and its pin is not checked; the bundle doesn't find it on rubygems.org either, so list it
+  in the block.
+
+**Pre-release of a new major.** On the branch `release/<N>` only, an ATOM of major N may be pinned
+`">= N.0.0.pre.1", "< N+1"`; the MR that takes the stable `N.0.0` writes `"~> N.0"`. The branch is
+GitLab's `CI_COMMIT_BRANCH`, GitHub's pull request target (`GITHUB_BASE_REF`) or pushed branch, or the
+local checkout's: on any other branch, and on tags, the form is red.
+
+*GitLab limit.* A GitLab branch pipeline doesn't know the merge request's target, so a work branch meant
+for `release/<N>` is red with the pre-release form, where the same pull request on GitHub is green.
+On GitLab the form gets in only by a push to `release/<N>` itself; a project that merges only on a green
+pipeline can't take it through a merge request.
+
+**A host app on GitHub** gets the check from a job of its own: `host-test.yml` runs only the tests. An
+ATOM's `atom-ci.yml` and GitLab's `host-security.yml` have it already, and so has a new host app from
+the generators. In an existing one, next to the `test` job:
+
+```yaml
+  pins:
+    name: Pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the ATOM CI line
+        uses: actions/checkout@v7
+        with:
+          repository: gabrieletassoni/thecore
+          ref: atom-ci/v3
+          path: .atom-ci
+      - name: Read the line's ci/versions.yml
+        run: .atom-ci/ci/bin/versions-to-output >> "$GITHUB_ENV"
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.ATOM_CI_RUBY_VERSION }}
+      - name: ATOM pins
+        run: .atom-ci/ci/bin/pins
+```
+
+Exit 0 clean, 1 violations (listed), 2 no Gemfile or gemspec, one that can't be evaluated, or an
+argument (it takes none): nothing was checked. To run it locally, from the repo's root: `<path to the line>/ci/bin/pins`. Host apps and ATOMs
+adopt it in their migration sweeps; a public ATOM that joins the line is added to `ci/atom-gems.txt`.
 
 ## npm scope (frontends, private ticket 7904)
 
