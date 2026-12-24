@@ -30,16 +30,19 @@ Start with **WALKTHROUGH.md** if you are new to Thecore. Use **GUIDE.md** as you
 
 | Document | Purpose |
 |---|---|
-| [REACT_FRONTEND.md](REACT_FRONTEND.md) | Complete reference: thecore-auth library, providers, auth, routing, API, modal, ActionCable |
+| [REACT_FRONTEND.md](REACT_FRONTEND.md) | Connecting the thecore-auth library to a Thecore backend: configuration, session, API calls, admin pages, ActionCable |
 | [REACT_FRONTEND_WALKTHROUGH.md](REACT_FRONTEND_WALKTHROUGH.md) | Step-by-step tutorial: build a full React frontend on top of a Thecore backend |
 
 ---
 
 ## Environment setup
 
+The development environment, daily work and releases are documented in the [Workspace guide](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/README.md), in thecore_devcontainer.
+
 | Document | Purpose |
 |---|---|
-| [SETUP_VSCODE.md](SETUP_VSCODE.md) | Why use DevContainers — overview |
-| [SETUP_VSCODE_LINUX.md](SETUP_VSCODE_LINUX.md) | VS Code + Docker setup on Ubuntu 24.04 |
-| [SETUP_VSCODE_WINDOWS.md](SETUP_VSCODE_WINDOWS.md) | VS Code + Docker setup on Windows 11 via WSL (no Docker Desktop) |
-| [SETUP_VSCODE_MACOS.md](SETUP_VSCODE_MACOS.md) | VS Code + Docker setup on macOS |
+| [SETUP_VSCODE.md](SETUP_VSCODE.md) | Pointer to the guide's Start section |
+| [SETUP_VSCODE_LINUX.md](SETUP_VSCODE_LINUX.md) | Pointer to its Linux prerequisites |
+| [SETUP_VSCODE_WINDOWS.md](SETUP_VSCODE_WINDOWS.md) | Pointer to its Windows prerequisites |
+| [SETUP_VSCODE_MACOS.md](SETUP_VSCODE_MACOS.md) | Pointer to its macOS prerequisites |
+| [Annexes](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/README.md) | The guide's pages for special cases: [Docker in WSL without Docker Desktop](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/docker-in-wsl.md), [SSH keys](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/ssh-keys.md), [several GitHub accounts](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/github-accounts.md), [the VS Code extension by hand](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/vscode-extension.md) |

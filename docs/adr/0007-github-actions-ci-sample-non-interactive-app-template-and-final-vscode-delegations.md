@@ -40,3 +40,7 @@ initiative.
 - Silently default the App template's installer-chain choice when non-interactive (e.g. always skip, safest) instead of requiring an explicit second env var — rejected: `createApp.js`'s existing behavior (always installs everything) would either regress silently or require a special-case override, and `thecore:atom`'s own precedent already established "fail loudly on an unspecified required decision" as this gem's convention.
 - Build the full original Headless CLI (`#23`-`#31`) anyway, since a working implementation already existed on an unmerged branch — rejected: 7 of 8 subcommands would duplicate Rails-native functionality that already exists, reintroducing the exact drift-risk ADR 0002 was written to avoid; only the one genuinely uncovered command survives.
 - Delegate `createApp.js` before the non-interactive mode exists, accepting a UX regression (a new prompt appearing where none did before) — rejected outright; sequencing the ticket after `#23` costs nothing and preserves parity.
+
+## Amendment 2026-12-24: the files ship in thecore_generators (thecore#57)
+
+The GitHub Actions CI sample is deleted: from `thecore_generators` 3.24.0 the App template writes the app's CI from the gem (ADR 0005, amendment of the same date).

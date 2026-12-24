@@ -22,8 +22,8 @@ place that answers CORS, for:
 
 - the REST API (`/api/...`);
 - the WebSocket endpoint (`/cable`);
-- file downloads through Active Storage: `/blobs/...`, `/disk/...` and `/representations/...` on
-  every SPOT installation (Active Storage under the app's routes prefix), `/rails/active_storage/...`
+- file downloads through Active Storage: `/blobs/...`, `/disk/...` and `/representations/...` where
+  Active Storage is under the app's routes prefix, `/rails/active_storage/...`
   elsewhere; both the download link (a redirect) and the file it points to (model_driven_api 3.25.2).
 
 **No proxy needs CORS configuration**, and none should add it: two layers adding
@@ -59,7 +59,7 @@ user's name.
 | native and mobile apps | no `Origin` header, or `file://` |
 
 **The sibling rule.** A sibling is any address that ends with the backend's address minus its first
-part, on the same scheme: for the backend `myapp-admin.labs.company.com`, every
+part, on the same scheme: for the backend `fleet-admin.labs.company.com`, every
 `https://<something>.labs.company.com`. Look-alikes are refused (`https://xlabs.company.com`,
 `https://planner.labs.company.com.attacker.io`), and so is `http://` when the backend is on
 `https://`. There is no sibling rule when the backend is reached by IP address (`https://10.0.0.5`)

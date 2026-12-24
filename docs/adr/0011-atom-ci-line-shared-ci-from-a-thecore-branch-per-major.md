@@ -4,7 +4,7 @@ About 14 ATOMs, split between public GitHub (GitHub Actions) and private Bancoli
 
 **Decision**: each thecore major has one **ATOM CI line**, the branch `atom-ci/v<major>` of `gabrieletassoni/thecore` (`atom-ci/v3` serves the ATOMs on `release/3`, `atom-ci/v4` those on `release/4`). It is the only home, for that line, of:
 
-- `.github/workflows/atom-*.yml`: reusable workflows (GitHub requires them in `.github/workflows/`);
+- `.github/workflows/atom-*.yml` and, for host apps, `.github/workflows/host-*.yml`: reusable workflows (GitHub requires them in `.github/workflows/`);
 - `ci/gitlab/*.yml`: the equivalent GitLab job templates;
 - `ci/versions.yml`: postgres and redis images, the Ruby version, the GitLab job image (`vscode-devcontainers-thecore:<major>`), exact `rubocop` / `rubocop-rails` versions, written in GitLab `variables:` syntax;
 - `ci/rubocop.yml`: the shared rubocop base (host app cops, see #30).
@@ -53,3 +53,15 @@ Settled while building the line (#44):
 - Coverage: the test job adds SimpleCov on top of the ATOM's Gemfile (never written into it), collects line + branch coverage in every process of the suite, and fails below the ATOM's committed `.coverage-floor.yml` (`line:` / `branch:` percentages) when present.
 - The ruleset "ATOM CI lines" covers `atom-ci/*` but excludes `atom-ci/*-wip-*`, so a work branch can be deleted after its merge.
 - Publishing: GitHub publishes on a push to `release/3` whose version tag is missing (then tags and creates the release); GitLab on a push to `release/3` changing `lib/*/version.rb` (`gem-compile.sh` of the job image). Both run only after every job is green.
+
+## Amendment 2026-12-23: host apps have a required coverage floor too (thecore#55)
+
+The coverage floor above was the ATOMs' alone, and optional. Host apps now get the same measurement and gate from the line: their test job runs `ci/bin/host-test` (GitLab `ci/gitlab/host-test.yml`, job `atom-ci-host-test`; GitHub `.github/workflows/host-test.yml`), which adds the ATOMs' SimpleCov setup on top of the app's Gemfile (never written into it), runs the app's suite on the PostgreSQL service, and fails when:
+
+- coverage is below the app's committed `.coverage-floor.yml`;
+- the app has no `.coverage-floor.yml`: the floor is required, and the failing job prints the measured values to commit;
+- the floor is lower than on the base commit: a GitHub pull request's base; on the default branch the commit before the push (without a push, the parent commit); on any other branch the merge base with the default branch, so a floor lowered on a branch is red at every push. A base that can't be found fails the job.
+
+The floor is set at adoption to the measured value and only ever raised, by hand. It is never lowered: a drop in coverage is fixed with tests, not with a lower floor.
+
+`host-test.yml` is the line's second reusable workflow. It is separate from `atom-ci.yml` because a host app isn't a gem: it has its own suite, a committed lock, a required floor and no publish job. Its name starts with `host-`, like the GitLab templates for host apps (`ci/gitlab/host-*.yml`), and it follows the same rules: called at `@atom-ci/v<major>`, scripts and versions fetched at the caller's ref, an interface that only grows within the line.

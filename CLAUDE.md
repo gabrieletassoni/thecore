@@ -1,17 +1,19 @@
 # CLAUDE.md — Thecore Framework Repository
 
-**Thecore** is a documentation and framework scaffolding repository for building modular Ruby on Rails applications using **ATOMS** (Atomic Task-Oriented Modules). It is **not a Rails application itself**: it holds the developer docs (`docs/`, published to GitHub Pages), the samples the App template and the `thecore:atom` generator fetch (`samples/`), and the Pages workflow. The framework gems and tools are published separately.
+**Thecore** is a documentation and framework scaffolding repository for building modular Ruby on Rails applications using **ATOMS** (Atomic Task-Oriented Modules). It is **not a Rails application itself**: it holds the developer docs (`docs/`, published to GitHub Pages), two samples (`samples/`), and the Pages workflow. The framework gems and tools are published separately.
 
 ## Where things are
 
 ```
 docs/            developer docs (GUIDE, WALKTHROUGH, AUTHENTICATION, REST_API, ACTIONCABLE, DEPLOYMENT, REACT_FRONTEND*,
-                 SETUP_VSCODE*), SUMMARY.md (index), index.html (hand-edited landing page),
+                 SETUP_VSCODE*: pointers to the Workspace guide), SUMMARY.md (index), index.html (hand-edited landing page),
                  GUIDE.html/WALKTHROUGH.html (render the .md in the browser), images/, adr/, agents/
 plugins/        Claude Code plugins of the marketplace in .claude-plugin/ (thecore-skills: behaviour-inventory)
-samples/         files fetched by generated apps/ATOMs: CLAUDE.md, ATOM_CLAUDE.md, AGENTS.md, docs/agents/,
-                 .gitlab-ci.yml, .github/workflows/, script/ + test/, devcontainer/, sample_swagger.json, insomnia/
-.github/workflows/pages.yml   deploys docs/ to GitHub Pages on every push to main/master (and manual dispatch)
+samples/         test/: system tests a host app copies by hand (ADR 0010); ATOM_CLAUDE.md: still read by
+                 thecore_generators before 3.24.0. An app's or ATOM's own files (CI, CLAUDE.md, .gitignore)
+                 ship in thecore_generators, the devcontainer in thecore_devcontainer
+.github/workflows/pages.yml   link check of docs/ (blocking; also on pull requests), then deploy to GitHub Pages from main/master only
+bin/check-docs-links          the link check, relative links and links to the Workspace guide; tests in test/docs-links.sh
 GLOSSARY.md  README.md
 ```
 
@@ -39,8 +41,9 @@ GLOSSARY.md  README.md
 - Naming: **ATOM** always uppercase; **Thecore** capitalized, not "thecore" or "TheCore"; gem names lowercase (**rails_admin**, **devise**, **cancancan**); concerns `Api::ModelName`, `RailsAdmin::ModelName`, `Endpoints::ModelName`.
 - Custom non-CRUD endpoints in the docs are added with `class_eval` inside `to_prepare`, never `include`; no reloadable class is ever extended in `after_initialize` (ADR 0020).
 - Commit messages: `docs: <description>`; PRs are merged into `master`.
-- No tests, no `Gemfile`, `.gemspec` or `Rakefile`: there is nothing to run or bundle here.
-- `samples/` files reach new apps through a tag: the App template (thecore_generators) fetches them from the `samples-<date>` tag it pins (`THECORE_SAMPLES_REF`), so a change there reaches new apps only once a new tag is created here and a thecore_generators release pins it (tag the `master` commit, `git tag samples-<date> && git push origin samples-<date>`; tags are never moved). `thecore:atom` still reads `samples/ATOM_CLAUDE.md` from `master`.
+- Setup, daily work, releases and the working rules live in the Workspace guide (`workspace-guide/` in thecore_devcontainer): link to it on its `release/3`, never restate it here.
+- Run `bin/check-docs-links` before pushing (blocking in `pages.yml`), and `bash test/docs-links.sh` when you change it. There is no other test, and no `Gemfile`, `.gemspec` or `Rakefile` (`docs/agents/documentation-workflow.md`, "Link check").
+- Nothing generated comes from `samples/` any more: from 3.24.0 `thecore_generators` ships its files in the gem (`lib/generators/thecore/repo_files/`), so change them there. Earlier releases read the `samples-<date>` tag they pin (tags are never moved or deleted) and `samples/ATOM_CLAUDE.md` from `master`: delete that file once no one runs a `thecore_generators` before 3.24.0.
 - When behaviour or structure described here changes, update `CLAUDE.md` or the `docs/agents` file it points to in the same change.
 - Secret scanning with push protection rejects a push containing a recognised secret. If it fires on a real secret, remove it from the commit and rotate the secret; never bypass it.
 
