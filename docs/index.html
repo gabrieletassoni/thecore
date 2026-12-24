@@ -1151,14 +1151,14 @@
         <div class="step-num">02</div>
         <div class="step-body">
           <h3>Create the application</h3>
-          <p>Right-click the project folder → <code>Thecore 3: Create an App</code>. Thecore runs <code>rails new</code>, adds all gems, runs every generator, seeds the database, and commits — automatically.</p>
+          <p>In the Explorer or the Command Palette → <code>Thecore 3: Create an App</code>, or <code>thecore-workspace add-app --new</code> in a terminal. It generates the Rails app with all the gems installed and configured, makes the first commit, creates its repository on GitHub or GitLab with the full CI, and creates its databases — automatically.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-num">03</div>
         <div class="step-body">
           <h3>Create an ATOM for your domain</h3>
-          <p>Right-click the project folder → <code>Thecore 3: Create an ATOM</code>. Name it, fill in the metadata. The full Rails engine structure is scaffolded and wired into the main app's Gemfile.</p>
+          <p>In the same places → <code>Thecore 3: Create an ATOM</code>, or <code>thecore-workspace add-atom --new</code>. The full Rails engine is scaffolded in <code>atoms/</code>, with its test app, its repository and its CI. <code>thecore-workspace link</code> makes your app use it while you write it.</p>
         </div>
       </div>
       <div class="step">

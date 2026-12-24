@@ -40,7 +40,7 @@ Every generated file follows a strict naming and folder convention. This uniform
 
 ### Modular architecture via ATOMs
 
-A Thecore application is not a monolith. The main Rails application is intentionally kept thin: it bootstraps the framework and wires together a set of **ATOMs** (Architectural Task-Oriented Modules). Each ATOM is a self-contained Rails engine packaged as a Ruby gem and developed in its own Git repository, checked out next to the apps in the Workspace's `atoms/`. This gives you:
+A Thecore application is not a monolith. The main Rails application is intentionally kept thin: it bootstraps the framework and wires together a set of **ATOMs** (Atomic Task-Oriented Modules). Each ATOM is a self-contained Rails engine packaged as a Ruby gem and developed in its own Git repository, checked out next to the apps in the Workspace's `atoms/`. This gives you:
 
 - **Independent versioning and release** of each feature domain.
 - **Reuse across projects**: an ATOM developed for one customer can be included in another project as a line of its `Gemfile`.
@@ -100,14 +100,7 @@ A host app no longer has a devcontainer of its own, so there is none to set up: 
 
 **Command:** `thecore-workspace add-app --new <app>`, in a terminal of the Workspace. The extension's `Thecore 3: Create an App` runs the same command, after asking for the name and the forge.
 
-**When to use:** once, at the beginning of a project, inside the Workspace. Options, names and what to do if it fails are in the Workspace guide: [Create a host app](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/new-app.md#2-create-it).
-
-**What it does (in order):**
-
-1. Generates the app in `apps/<app>` with the [App application template](#321-the-app-application-template-rails-new--m), non-interactively and with the whole installer chain, on the Rails version the Workspace's dev image has.
-2. Makes the first commit, on `release/3`.
-3. Creates the repo on the forge, pushes it and sets it up ([What the forge gets](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/forge-setup.md)).
-4. Adds it to the Workspace as the submodule `apps/<app>` and creates its development and test databases, `<app>_dev` and `<app>_test`.
+**When to use:** once, at the beginning of a project, inside the Workspace. The options, what the command does on the forge and in the Workspace, the first run and what to do if it fails are in the Workspace guide: [Create a host app](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/new-app.md#2-create-it). The app's content comes from the [App application template](#321-the-app-application-template-rails-new--m).
 
 **Resulting project structure (highlights):**
 
@@ -134,15 +127,6 @@ apps/my_app/
 ```
 
 ATOMs are not inside the app: they are the app's gems, checked out once for every app in the Workspace's `atoms/`.
-
-**First run**, from `apps/<app>` (the rest is in [First steps in it](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/new-app.md#3-first-steps-in-it)):
-
-```bash
-bin/rails db:prepare
-bin/rails test
-bin/rails thecore:db:seed
-bin/rails server
-```
 
 ---
 
@@ -318,16 +302,7 @@ released as a gem (see [§4.2.2](#422-publishing-an-atom-and-changing-it-later))
 
 **When to use:** when you need a new self-contained feature domain, for more than one host app. If only one app needs it, keep it in the app.
 
-**What it does (in order):**
-
-1. Generates the ATOM in `atoms/<gem>` with the [`thecore:atom` generator](#421-the-thecoreatom-generator-terminal-alternative), on the ATOM CI line from its first commit.
-2. Makes the first commit, on `release/3`.
-3. Creates the repo on the forge, pushes it and sets it up ([What the forge gets](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/forge-setup.md)).
-4. Adds it to the Workspace as the submodule `atoms/<gem>` and creates its Dummy app's databases.
-
-It touches no app. While you write the ATOM, `thecore-workspace link <gem> --app <app>` makes an app use it as it is ([Trying an ATOM change](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/daily-work/try-an-atom.md)); once a version is published, `thecore-workspace add-atom <url> --app <app>` adds it to the app's `Gemfile`.
-
-Names, options (public or private, and so where its gem is published), the gem server's API key and the first test run are in the Workspace guide: [Create an ATOM](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/new-atom.md#2-create-it).
+The options (public or private, and so where its gem is published), what the command does on the forge and in the Workspace, the gem server's API key, the first test run and how an app uses the ATOM are in the Workspace guide: [Create an ATOM](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/new-atom.md#2-create-it). The ATOM's content comes from the [`thecore:atom` generator](#421-the-thecoreatom-generator-terminal-alternative), on the ATOM CI line from its first commit.
 
 **Gemspec dependencies:**
 
@@ -1252,6 +1227,8 @@ LANG=it_IT.UTF-8
 **Mail, push and WebSocket settings** (`thecore_backend_commons` 3.19.0). Mail goes through SMTP only in production; development and test keep the app's own delivery method (`:test` in test). In the `smtp` Settings a blank or non-numeric `port` means `587` (`465` is SMTPS), `authentication` is case-insensitive (`none` or blank: no credentials), `enable_starttls_auto` is off for `false`, `f`, `0`, `no`, `off`, `n`, and the password is used exactly as typed (spaces kept). `bin/rails thecore_backend_commons:smtp:test[you@example.com]` needs the recipient and prints `ERROR: …` (exit 1) on any problem. Web Push: a failed push of a queued message (`PushDispatchJob`) is a failed job, visible in `/jobs`; a blank `vapid.contact_email` uses `smtp.from`; a blank or invalid `vapid.max_messages_per_subscriber` means 500; a seed run with a blank `vapid.public_key` writes a new key pair and every browser must subscribe again. Time zones stored in `*_time_zone` fields must be IANA names (`Europe/Rome`, not `Rome`); a change of `main.time_zone` is seen within a minute without a restart. The WebSocket accepts only the backend's own origin unless `ACTION_CABLE_ALLOWED_ORIGINS` lists the frontends' origins ([AUTHENTICATION.md §9](AUTHENTICATION.md#9-environment-variables)).
 
 ### CI/CD
+
+> **The app's part below describes the CI of apps created before the Workspace**, from this repository's samples. A new app's CI runs every job of the ATOM CI line, all blocking ([Full CI](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/rules/full-ci.md)); its image, deploy and promotion jobs are added when its deployment is set up ([Releasing a host app](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/releasing/host-app-release.md)).
 
 **The app** (`.gitlab-ci.yml` and `.github/workflows/ci.yml`, from the samples): `build`, `test`, `lint` and the deploy jobs run only on a branch push that changes the `version` file, never for a tag and never in the nightly schedule. `build` runs `app-compile.sh` (above) and pushes the image to the registry; `test` runs against a throwaway Postgres service; `lint` runs RuboCop. On GitLab, `to-dev` deploys every `TARGETENV=dev` target and `to-prod` (manual) deploys production; on GitHub, `to-dev` runs on the push and `to-prod` on manual dispatch. Security scanning (brakeman, bundler-audit, and on GitLab SAST, Secret Detection and `security-summary`) runs on every push and never blocks a deploy; `bundler-audit` also runs nightly and fails then. See the app's `CLAUDE.md`, "Security scanning".
 

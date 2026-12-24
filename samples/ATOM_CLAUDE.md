@@ -36,10 +36,9 @@ claude plugins install mattpocock-skills
 ```
 
 (official Claude Code marketplace — nothing to add first; updates arrive automatically. See
-https://github.com/mattpocock/skills.) This applies whether you're working on this ATOM inside a
-host app's `vendor/submodules/` (the devcontainer there bind-mounts the host's `~/.claude`
-directory wholesale) or checked out on its own as a standalone repository with its own
-devcontainer — the plugin mechanism is host-machine-level, not tied to any one working directory.
+https://github.com/mattpocock/skills.) The Thecore Workspace's devcontainer, where this
+ATOM is checked out as `atoms/<this-atom-name>`, bind-mounts the host's `~/.claude`, so a plugin
+installed on the host is visible there too.
 
 `ask-matt`'s own SKILL.md (inside the plugin) is the authoritative map of how the skills connect
 (main flow, on-ramps, standalone).
@@ -115,27 +114,25 @@ Run from this ATOM's own gem root (its tests live at the top level, not inside `
 ```bash
 bundle install
 
-# Create this ATOM's own test database (once, or after the db volume is recreated)
-bin/rails db:create
+# Create and load this ATOM's own databases (once, or after the db volume is recreated)
+(cd test/dummy && bin/rails db:prepare)
 
 # Run this ATOM's own test suite
-bin/rails test
+bundle exec rake test
 
 # RuboCop
 bundle exec rubocop
 ```
 
-The dummy app runs on PostgreSQL. Its `config/boot.rb` keeps only the server and credentials of a
-`DATABASE_URL` (the devcontainer sets one, pointing at the host app's development database) and
-always uses `<this-atom-name>_<RAILS_ENV>`, so running these tests never touches development data.
+The dummy app runs on PostgreSQL, found through the `PG*` variables the Workspace's container sets.
+Its `config/database.yml` names the databases after this ATOM's folder, `<this-atom-name>_dev` and
+`<this-atom-name>_test`, so running these tests never touches a host app's data. Never set
+`DATABASE_URL` in the Workspace: it would win over those names.
 
-If you're working on this ATOM from inside a host app (i.e. this file lives under that app's
-`vendor/submodules/<this-atom-name>/`), the host app's own Thecore-aware generators can target
-this ATOM directly — see that app's `CLAUDE.md` and `docs/GUIDE.md` §7 ("Command reference") in
-the thecore repo, for example `rails generate model NAME --atom=<this-atom-name>` run from the
-host app's root, or the same command run from inside this ATOM's own directory with no `--atom`
-flag needed. These aren't available when this ATOM is checked out standalone, outside any host
-app — there's no Rails process to run them against in that case.
+The Thecore-aware generators write into this ATOM from one of the Workspace's host apps: run
+`bin/rails generate model NAME --atom=<this-atom-name>` in `apps/<app>` (see `docs/GUIDE.md` §7,
+"Command reference", in the thecore repo). They need a host app with `thecore_generators`: there's no
+Rails app of its own here to run them against.
 
 <!-- TODO: any ATOM-specific commands (a rake task this ATOM adds, a seed
      script, etc). -->
@@ -216,8 +213,8 @@ Judgement rules the reviewer applies to every diff, on top of RuboCop and the CI
 
 ## Publishing
 
-This ATOM is a gem. A host app consumes it from a gem server, with this repository cloned in the
-host's `vendor/submodules/<name>` only to edit it. The repository's branch is `release/3`: it is
+This ATOM is a gem. A host app consumes it from a gem server; this repository is checked out in the
+Workspace's `atoms/<name>`, once for every app, only to edit it. The repository's branch is `release/3`: it is
 the only branch that publishes, so work on another branch and merge into `release/3` to release.
 
 1. Edit and test here.
@@ -226,8 +223,7 @@ the only branch that publishes, so work on another branch and merge into `releas
    the SBOM and the JUnit report; a push that doesn't change the version publishes nothing. The gem SBOM goes with it: a missing or mismatched SBOM blocks the
    release.
 3. Wait until the new version is on the gem server.
-4. In the host app: `bundle update <name> --conservative`, then commit the new `Gemfile.lock`
-   together with the moved submodule pointer.
+4. In the host app: `bundle update <name> --conservative`, then commit the new `Gemfile.lock`.
 
 Where it publishes depends on where the repository lives, and the gemspec's `allowed_push_host`
 must name that same server (`gem push` refuses any other):
