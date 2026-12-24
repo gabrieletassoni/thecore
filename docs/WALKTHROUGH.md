@@ -45,7 +45,7 @@ Every command runs in a terminal of the Workspace. Each step also names the VS C
 
 ## Step 0 — Prerequisites
 
-Docker, git, and VS Code with its Dev Containers extension: see [Prerequisites](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/prerequisites.md) in the Workspace guide.
+Docker, git, and VS Code with its Dev Containers extension: see [Prerequisites](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/prerequisites.md) in the Workspace guide. Its [annexes](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/README.md) cover the less common machines: Docker in WSL without Docker Desktop, SSH keys, several GitHub accounts.
 
 ---
 
@@ -183,9 +183,14 @@ It writes four files, all inside `atoms/vehicle_registry/`:
 **The generated model:**
 
 ```ruby
+# frozen_string_literal: true
+
+# The Vehicle model (TODO: what it is and what it is for).
 class Vehicle < ApplicationRecord
 end
 ```
+
+Replace the `TODO` with one line about your model.
 
 No `include` lines, and no concern files — `Vehicle` is already serialisable through the API and visible in the `rails_admin` sidebar, driven entirely by the default modules every `ApplicationRecord` subclass picks up automatically (see "Default-first models..." in [GUIDE.md §1](GUIDE.md#1-philosophy)). The API exposes all non-sensitive fields, and the admin navigation uses a generic label and icon.
 
@@ -200,14 +205,19 @@ bin/rails db:migrate
 `atoms/vehicle_registry/app/models/concerns/api/vehicle.rb`:
 
 ```ruby
-module Api::Vehicle
-  extend ActiveSupport::Concern
+# frozen_string_literal: true
 
-  included do
-    cattr_accessor :json_attrs
-    self.json_attrs = ::ModelDrivenApi.smart_merge(json_attrs || {}, {
-      only: [:id, :plate, :make, :model, :year, :status]
-    })
+module Api
+  # What the API shows of Vehicle, and how.
+  module Vehicle
+    extend ActiveSupport::Concern
+
+    included do
+      cattr_accessor :json_attrs
+      self.json_attrs = ::ModelDrivenApi.smart_merge(
+        json_attrs || {}, { only: %i[id plate make model year status] }
+      )
+    end
   end
 end
 ```
@@ -215,13 +225,18 @@ end
 `atoms/vehicle_registry/app/models/concerns/rails_admin/vehicle.rb`:
 
 ```ruby
-module RailsAdmin::Vehicle
-  extend ActiveSupport::Concern
+# frozen_string_literal: true
 
-  included do
-    rails_admin do
-      navigation_label I18n.t('admin.registries.label')
-      navigation_icon 'fa fa-file'
+module RailsAdmin
+  # How RailsAdmin shows Vehicle.
+  module Vehicle
+    extend ActiveSupport::Concern
+
+    included do
+      rails_admin do
+        navigation_label I18n.t('admin.registries.label')
+        navigation_icon 'fa fa-file'
+      end
     end
   end
 end
@@ -244,7 +259,11 @@ where the model lives:
 `atoms/vehicle_registry/app/models/endpoints/vehicle.rb`:
 
 ```ruby
-class Endpoints::Vehicle < NonCrudEndpoints
+# frozen_string_literal: true
+
+module Endpoints
+  class Vehicle < NonCrudEndpoints
+  end
 end
 ```
 
@@ -255,6 +274,8 @@ runs at boot and again after every development code reload, which rebuilds the c
 `atoms/vehicle_registry/config/initializers/vehicle_endpoints.rb`:
 
 ```ruby
+# frozen_string_literal: true
+
 Rails.application.config.to_prepare do
   Endpoints::Vehicle.class_eval do
     desc 'Vehicle', :archive, {
@@ -408,6 +429,8 @@ An installation has to turn that channel on first, with the Setting `action_cabl
 **The registration** is one explicit line per action, which the generator adds to `config/initializers/after_initialize.rb`:
 
 ```ruby
+# frozen_string_literal: true
+
 Rails.application.configure do
   config.after_initialize do
     require 'root_actions/fleet_dashboard'
@@ -578,13 +601,13 @@ end
 
 The Dummy app has no asset pipeline, so these tests ask for JSON instead of the HTML pages. Look at the pages in the app, in Step 10.
 
-Run them, then the style check of the pipeline. `rubocop -A` also corrects what it can, such as the quoting of the generated files:
+Run them, then the style check of the pipeline. The generated files already pass it, so what it reports is in the code you wrote:
 
 ```bash
 cd atoms/vehicle_registry
 (cd test/dummy && bin/rails db:prepare)     # after every new migration
 bundle exec rake test
-rubocop -A
+rubocop
 ```
 
 `db:prepare` updates `test/dummy/db/schema.rb`. Commit it with the migration: without it the ATOM's CI has no tables to test on.

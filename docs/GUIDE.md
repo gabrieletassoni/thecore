@@ -71,7 +71,8 @@ The [Workspace guide](https://github.com/gabrieletassoni/thecore_devcontainer/bl
 - [Start](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/README.md): from an empty machine to a working Workspace, with the prerequisites for [Linux](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/prerequisites.md#linux), [macOS](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/prerequisites.md#macos) and [Windows](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/prerequisites.md#windows);
 - [Open a Workspace](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/open-a-workspace.md) and [what is inside](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/open-a-workspace.md#2-what-is-inside);
 - [The layout](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/layout.md): which folder holds what, and which files you may edit;
-- [Daily work](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/daily-work/README.md): databases, tickets, trying an ATOM change in your apps.
+- [Daily work](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/daily-work/README.md): databases, tickets, trying an ATOM change in your apps;
+- [the annexes](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/README.md), for the machines that need more: [Docker in WSL without Docker Desktop](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/docker-in-wsl.md), [SSH keys](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/ssh-keys.md), [several GitHub accounts](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/github-accounts.md), [the VS Code extension by hand](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/vscode-extension.md).
 
 A Workspace also has the same guide in its own `docs/guide/`, at the version of its tools. The rest of this document is about the framework: what you write inside an app or an ATOM.
 
@@ -79,7 +80,7 @@ A Workspace also has the same guide in its own `docs/guide/`, at the version of 
 
 ## 3. Application lifecycle
 
-Every Thecore command runs from a terminal of the Workspace, or from the Thecore VS Code extension, which runs the same commands: **right-click a folder in the Explorer**, or use the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`, type `Thecore`).
+Every Thecore command runs from a terminal of the Workspace, or from the Thecore VS Code extension, which a Workspace's container installs ([by hand](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/annexes/vscode-extension.md) elsewhere) and which runs the same commands: **right-click a folder in the Explorer**, or use the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`, type `Thecore`).
 
 | Extension commands | What they run | Where |
 |---|---|---|
@@ -166,8 +167,9 @@ Without `THECORE_APP_TEMPLATE_NON_INTERACTIVE` it asks for what isn't set. With 
 5. Writes the files a repo has from its first commit: the standard `config/database.yml`, a slim
    `CLAUDE.md`, the CI of the chosen forge taking every job of the ATOM CI line, all blocking (tests
    with the coverage floor, lint, security, practices, pins, SBOM, licence gate),
-   `.coverage-floor.yml`, `.rubocop.yml`, `.gitignore`, `version`, a health check test, and
-   `MIT-LICENSE` when the licence is MIT.
+   `.coverage-floor.yml`, `.rubocop.yml`, `version`, a health check test, and `MIT-LICENSE` when
+   the licence is MIT. `.gitignore` also lists `/erd.*`, the diagram that `rails-erd` writes at every
+   `db:migrate` in development; an app created before thecore_generators 3.24.0 adds that line by hand.
 6. Runs the standard installer chain, if chosen: `devise:install`, `rails_admin:install`,
    `active_storage:install`, `action_text:install`, `action_mailbox:install`, `erd:install`,
    `thecore_backend_commons:install`, `thecore_background_jobs:install`. It needs the network;
@@ -253,9 +255,12 @@ bin/rails generate model CustomerOrder total:decimal status:string \
   --with-api-concern --with-admin-concern
 ```
 
-This scaffolds `app/models/concerns/api/customer_order.rb` / `app/models/concerns/rails_admin/customer_order.rb` (identical in shape to what every model used to get unconditionally) and injects the matching `include` line into the model:
+This scaffolds `app/models/concerns/api/customer_order.rb` / `app/models/concerns/rails_admin/customer_order.rb` and injects the matching `include` line into the model:
 
 ```ruby
+# frozen_string_literal: true
+
+# The CustomerOrder model (TODO: what it is and what it is for).
 class CustomerOrder < ApplicationRecord
   include Api::CustomerOrder
   include RailsAdmin::CustomerOrder
@@ -654,6 +659,7 @@ Accepting the default (or letting a non-interactive invocation — CI, the VS Co
 
 ```ruby
 # config/initializers/concern_tcp_connection.rb
+# frozen_string_literal: true
 
 # This file is maintained by thecore_generators (migration generator's
 # inverse-association wiring - see
@@ -673,8 +679,9 @@ end
 
 The module is named `<Owner>Concern<Model>`: the owner is the ATOM's gem name in CamelCase, or
 `MainApp` in any host app (`MainAppConcernTcpConnection`), and the model is its class name without `::`
-(`Registry::Vehicle` gives `FuelCardsConcernRegistryVehicle` in the gem `fuel_cards`). This way an app and several ATOMs can each extend the same model, while two
-modules with one name would stop the boot. A concern file written by a `thecore_generators` before
+(`Registry::Vehicle` gives `FuelCardsConcernRegistryVehicle` in the gem `fuel_cards`). This way an app
+and several ATOMs can each extend the same model, while two modules with one name would stop the
+boot. A concern file written by a `thecore_generators` before
 3.24.0 keeps its `ConcernTcpConnection`; if two of yours collide, rename one by hand, in its file and
 in its registration.
 
@@ -683,7 +690,7 @@ The generator registers the module in the `model_concerns` initializer of the AT
 `main_app.model_concerns`), added when missing:
 
 ```ruby
-initializer "tcp_debugger.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+initializer 'tcp_debugger.model_concerns', after: 'thecore_backend_commons.default_modules' do |app|
   app.config.to_prepare do
     TcpConnection.include TcpDebuggerConcernTcpConnection
   end
@@ -696,10 +703,11 @@ JSON defaults as they are ([ADR 0020](adr/0020-reloadable-classes-are-extended-i
 thecore_generators 3.23.0). A registration an older release wrote in
 `config/initializers/after_initialize.rb` is not repeated.
 
-**The fixtures.** Rails writes a fixture for the new model too, which refers to a record of the
-other one (`tcp_connection: one`). When that model is another gem's, no fixture defines the record,
-and every test of the app or ATOM fails with `Foreign key violations found in your fixture data`:
-add a `test/fixtures/tcp_connections.yml` that defines it, or delete the generated fixture.
+**The fixtures.** The new model's fixture has two records, `one` and `two`, which refer to the `one`
+and `two` of the other model. When no fixture file of the app or ATOM defines those, typically because
+the model is another ATOM's, the new records are written commented out, so the suite still passes, and
+the output names the file they need. To use them, write `test/fixtures/tcp_connections.yml` with a
+`one` and a `two`, then uncomment them in `test/fixtures/logs.yml`.
 
 **Nothing that can break boot.** A polymorphic reference (`commentable:references{polymorphic}`)
 has no single target model: the generator writes nothing and says to add the inverse by hand on
@@ -735,6 +743,9 @@ When you need to add behaviour (validations, associations, callbacks, admin UI c
 
 ```ruby
 # config/initializers/concern_tcp_connection.rb
+# frozen_string_literal: true
+
+# What the vehicle registry adds to TcpConnection.
 module VehicleRegistryConcernTcpConnection
   extend ActiveSupport::Concern
 
@@ -749,9 +760,10 @@ end
 
 ```ruby
 module VehicleRegistry
+  # Puts the ATOM's concerns on the models of other gems.
   class Engine < ::Rails::Engine
     # Keep it the last initializer: the ones declared after it would wait for it too.
-    initializer "vehicle_registry.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+    initializer 'vehicle_registry.model_concerns', after: 'thecore_backend_commons.default_modules' do |app|
       app.config.to_prepare do
         TcpConnection.include VehicleRegistryConcernTcpConnection
       end
@@ -810,7 +822,7 @@ atoms/tcp_debugger/
 The action file registers the entry in the `rails_admin` sidebar. Without its comments:
 
 ```ruby
-RailsAdmin::Config::Actions.add_action "connection_dashboard", :base, :root do
+RailsAdmin::Config::Actions.add_action 'connection_dashboard', :base, :root do
   show_in_sidebar true
   show_in_navigation false
   breadcrumb_parent [nil]
@@ -822,9 +834,11 @@ RailsAdmin::Config::Actions.add_action "connection_dashboard", :base, :root do
     proc do
       if request.format.json?
         status = 200
-        message = "Hello World!"
-        ActionCable.server.broadcast("messages", { topic: :connection_dashboard, status: status, message: message})
-        render json: {message: message}.to_json, status: status
+        message = 'Hello World!'
+        ActionCable.server.broadcast(
+          'messages', { topic: :connection_dashboard, status: status, message: message }
+        )
+        render json: { message: message }.to_json, status: status
       end
     end
   end
@@ -899,16 +913,18 @@ bin/rails generate thecore:collection_action bulk_export --atom=tcp_debugger
 It writes the same set of files as a root action ([§4.6](#46-add-a-root-action)), with the definition in `lib/collection_actions/bulk_export.rb`. The third argument of `add_action`, `:collection`, gives it its scope, and `@abstract_model` is the model whose list it was opened from. Without its comments:
 
 ```ruby
-RailsAdmin::Config::Actions.add_action "bulk_export", :base, :collection do
+RailsAdmin::Config::Actions.add_action 'bulk_export', :base, :collection do
   link_icon 'fas fa-file'
   http_methods [:get]
   controller do
     proc do
       if request.format.json?
         status = 200
-        message = "Hello World!"
-        ActionCable.server.broadcast("messages", { topic: :bulk_export, status: status, message: message})
-        render json: {message: message}.to_json, status: status
+        message = 'Hello World!'
+        ActionCable.server.broadcast(
+          'messages', { topic: :bulk_export, status: status, message: message }
+        )
+        render json: { message: message }.to_json, status: status
       end
     end
   end
@@ -937,8 +953,10 @@ The three action generators (root, member, collection) share these rules:
   file with no locale key, or that isn't plain YAML (aliases `&x`/`*x`, dates), is skipped with a
   status line (add the entry by hand); a rewritten file loses its comments and quoting, and the
   output says `reformatted`.
-- **Registration.** One `require` line per action in `config/initializers/after_initialize.rb`, and one
-  precompile line in `config/initializers/assets.rb`, never added twice. Actions are never found by
+- **Registration.** One `require` line per action in `config/initializers/after_initialize.rb`
+  (`require 'root_actions/<name>'` in an ATOM,
+  `require Rails.root.join('config/root_actions/<name>').to_s` in the app), and its two assets in the
+  precompile list of `config/initializers/assets.rb`, never added twice. Actions are never found by
   scanning a folder: to drop one, remove its line.
 - **Starter JavaScript** writes the server's message with `textContent`, never `innerHTML`.
 - **Loaded again after a development reload.** RailsAdmin resets its configuration before every
@@ -963,21 +981,26 @@ None of these files is generated by default any more (see [§1](#1-philosophy)).
 Controls how the model is serialised in API responses. Uses `ModelDrivenApi.smart_merge` to compose the JSON attributes configuration:
 
 ```ruby
-module Api::TcpConnection
-  extend ActiveSupport::Concern
+# frozen_string_literal: true
 
-  included do
-    # Use self.json_attrs to drive json rendering for
-    # API model responses (index, show and update ones).
-    # Accepted keys:
-    #   only:    fields to include
-    #   except:  fields to exclude
-    #   methods: model methods to include in output
-    #   include: associated models (accepts the same keys recursively)
-    cattr_accessor :json_attrs
-    self.json_attrs = ::ModelDrivenApi.smart_merge (json_attrs || {}), {}
+module Api
+  # What the API shows of TcpConnection, and how.
+  module TcpConnection
+    extend ActiveSupport::Concern
 
-    # Custom API actions go on Endpoints::TcpConnection, see "Custom REST actions" below.
+    included do
+      # Use self.json_attrs to drive json rendering for
+      # API model responses (index, show and update ones).
+      # Accepted keys:
+      #   only:    fields to include
+      #   except:  fields to exclude
+      #   methods: model methods to include in output
+      #   include: associated models (accepts the same keys recursively)
+      cattr_accessor :json_attrs
+      self.json_attrs = ::ModelDrivenApi.smart_merge(json_attrs || {}, {})
+
+      # Custom API actions go on Endpoints::TcpConnection, see "Custom REST actions" below.
+    end
   end
 end
 ```
@@ -985,10 +1008,10 @@ end
 **Example — expose only safe fields:**
 
 ```ruby
-self.json_attrs = ::ModelDrivenApi.smart_merge (json_attrs || {}), {
-  only: [:id, :host, :port, :status],
-  include: { logs: { only: [:id, :message, :created_at] } }
-}
+self.json_attrs = ::ModelDrivenApi.smart_merge(
+  json_attrs || {},
+  { only: %i[id host port status], include: { logs: { only: %i[id message created_at] } } }
+)
 ```
 
 ### `concerns/rails_admin/tcp_connection.rb`
@@ -996,13 +1019,18 @@ self.json_attrs = ::ModelDrivenApi.smart_merge (json_attrs || {}), {
 Configures the `rails_admin` admin UI for this model:
 
 ```ruby
-module RailsAdmin::TcpConnection
-  extend ActiveSupport::Concern
+# frozen_string_literal: true
 
-  included do
-    rails_admin do
-      navigation_label I18n.t('admin.registries.label')
-      navigation_icon  'fa fa-plug'
+module RailsAdmin
+  # How RailsAdmin shows TcpConnection.
+  module TcpConnection
+    extend ActiveSupport::Concern
+
+    included do
+      rails_admin do
+        navigation_label I18n.t('admin.registries.label')
+        navigation_icon 'fa fa-plug'
+      end
     end
   end
 end
@@ -1013,7 +1041,7 @@ end
 ```ruby
 rails_admin do
   navigation_label I18n.t('admin.registries.label')
-  navigation_icon  'fa fa-plug'
+  navigation_icon 'fa fa-plug'
 
   list do
     field :host
@@ -1047,7 +1075,11 @@ ATOM):
 
 ```ruby
 # app/models/endpoints/tcp_connection.rb
-class Endpoints::TcpConnection < NonCrudEndpoints
+# frozen_string_literal: true
+
+module Endpoints
+  class TcpConnection < NonCrudEndpoints
+  end
 end
 ```
 
@@ -1058,6 +1090,8 @@ first one ([ADR 0020](adr/0020-reloadable-classes-are-extended-in-to-prepare.md)
 
 ```ruby
 # config/initializers/tcp_connection_endpoints.rb
+# frozen_string_literal: true
+
 Rails.application.config.to_prepare do
   Endpoints::TcpConnection.class_eval do
     desc 'TcpConnection', :ping, {
@@ -1081,7 +1115,8 @@ Rails.application.config.to_prepare do
       connection = TcpConnection.find(params[:id])
       user = User.find(params[:current_user_id])
       # Custom actions skip model_driven_api's CanCan check: the action authorizes the caller.
-      return [{ error: 'You are not authorized to access this page.' }, 403] unless Ability.new(user).can?(:read, connection)
+      return [{ error: 'You are not authorized to access this page.' }, 403] unless
+        Ability.new(user).can?(:read, connection)
 
       [{ reachable: true, latency_ms: 12 }, 200]
     end
