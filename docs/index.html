@@ -849,9 +849,9 @@
         <span class="code-file">app/models/vehicle.rb</span>
       </div>
       <div class="code-body">
-<span class="cm"># 1. Generate everything with one VS Code context menu action</span>
-<span class="cm">#    Right-click ATOM folder → Thecore 3: Add a Model</span>
-<span class="cm">#    Enter: Vehicle  |  plate:string make:string year:integer status:string</span>
+<span class="cm"># One command, or one VS Code context menu action:</span>
+<span class="cm">#    right-click the ATOM's folder → Thecore 3: Add a Model</span>
+<span class="cm">#    Vehicle  plate:string make:string year:integer status:string</span>
 
 <span class="kw">class</span> <span class="cl">Vehicle</span> &lt; <span class="cl">ApplicationRecord</span>
 <span class="kw">end</span>
@@ -955,7 +955,7 @@
             <div class="atom-feature-icon icon-ruby">🔗</div>
             <div class="atom-feature-text">
               <h4>Custom non-CRUD endpoints</h4>
-              <p>The <code style="font-family:var(--mono);font-size:11px;background:rgba(255,255,255,.06);border:1px solid var(--border);padding:1px 5px;border-radius:4px;color:#a78bfa">Endpoints::ModelName</code> concern lets you add custom actions with inline OpenAPI/Swagger documentation.</p>
+              <p>The <code style="font-family:var(--mono);font-size:11px;background:rgba(255,255,255,.06);border:1px solid var(--border);padding:1px 5px;border-radius:4px;color:#a78bfa">Endpoints::ModelName</code> class lets you add custom actions with inline OpenAPI/Swagger documentation.</p>
             </div>
           </div>
           <div class="atom-feature">
@@ -1083,7 +1083,7 @@
       <h2 class="section-title">One thin app.<br />Many self-contained ATOMs.</h2>
       <p class="section-sub">
         The main Rails application is a shell. All domain logic lives in ATOMs —
-        Rails engines packaged as gems and mounted as Git submodules.
+        Rails engines packaged as gems, each one a line in the app's Gemfile.
         Each ATOM carries its own models, migrations, admin config, and API logic.
       </p>
     </div>
@@ -1119,7 +1119,9 @@
         <div class="arch-items">
           <div class="arch-box db">PostgreSQL</div>
           <div class="arch-arrow">+</div>
-          <div class="arch-box db">KeyDB / Redis</div>
+          <div class="arch-box db">Solid Queue</div>
+          <div class="arch-arrow">+</div>
+          <div class="arch-box db">Solid Cable</div>
         </div>
       </div>
     </div>
@@ -1135,8 +1137,8 @@
       <div class="section-label">How it works</div>
       <h2 class="section-title">From empty folder<br />to running API</h2>
       <p class="section-sub">
-        Every step is a single VS Code right-click command.
-        No terminal commands to memorise. No documentation to consult.
+        Every step is one command, in a terminal or from the VS Code menu:
+        both run the same generators.
       </p>
     </div>
     <div class="steps reveal">
@@ -1165,14 +1167,14 @@
         <div class="step-num">04</div>
         <div class="step-body">
           <h3>Add a model</h3>
-          <p>Right-click the ATOM folder → <code>Thecore 3: Add a Model</code>. Enter the model name and fields. The migration, model file, and all three concerns (<code>Api::</code>, <code>RailsAdmin::</code>, <code>Endpoints::</code>) are created and wired together.</p>
+          <p>Right-click the ATOM folder → <code>Thecore 3: Add a Model</code>. Enter the model name and fields. The migration and the model are created, and the model is already in the REST API and in the admin interface. Write an <code>Api::</code> or <code>RailsAdmin::</code> concern only for what must differ.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-num">05</div>
         <div class="step-body">
           <h3>Run the server — you're done</h3>
-          <p>Start <code>rails s</code>. The REST API is live at <code>/api/v2/your_models</code>. The admin interface is live at <code>/app</code>. No additional configuration needed.</p>
+          <p>Run <code>bin/rails db:migrate</code> and <code>bin/rails server</code>. The REST API is live at <code>/api/v2/your_models</code>. The admin interface is live at <code>/app</code>. No additional configuration needed.</p>
         </div>
       </div>
     </div>
@@ -1204,12 +1206,12 @@
           <tr>
             <td>REST API from a model</td>
             <td class="cross">Controller + routes + serialiser</td>
-            <td class="check">✓ Include Api::Model — done</td>
+            <td class="check">✓ Every model has it, with nothing to write</td>
           </tr>
           <tr>
             <td>Admin interface</td>
             <td class="cross">Manual rails_admin config file</td>
-            <td class="check">✓ Include RailsAdmin::Model — done</td>
+            <td class="check">✓ Every model has it, with nothing to write</td>
           </tr>
           <tr>
             <td>Authentication</td>
@@ -1223,8 +1225,8 @@
           </tr>
           <tr>
             <td>Background jobs</td>
-            <td class="cross">Add Sidekiq, configure queues</td>
-            <td class="check">✓ Sidekiq config generated with sensible defaults</td>
+            <td class="cross">Choose a backend, configure queues</td>
+            <td class="check">✓ Solid Queue in PostgreSQL, monitored at /jobs</td>
           </tr>
           <tr>
             <td>Custom API actions</td>
@@ -1244,12 +1246,12 @@
           <tr>
             <td>CI/CD pipeline</td>
             <td class="cross">Write from scratch</td>
-            <td class="check">✓ GitLab CI + GitHub Actions generated on create</td>
+            <td class="check">✓ Full pipeline on create: lint, tests, security, licences, SBOM</td>
           </tr>
           <tr>
             <td>Reuse across projects</td>
             <td class="cross">Copy-paste or extract a gem manually</td>
-            <td class="check">✓ git submodule add — ATOM includes schema</td>
+            <td class="check">✓ A line in the Gemfile: the ATOM brings its schema</td>
           </tr>
           <tr>
             <td>i18n support</td>
@@ -1310,7 +1312,7 @@
         <div class="integ-icon">⚡</div>
         <span class="tag tag-violet">Real-time</span>
         <h3>WebSocket / ActionCable</h3>
-        <p>Real-time push via ActionCable's <code>ActivityLogChannel</code>. Every model persist event (create, update, destroy) broadcasts automatically. Topic-based routing lets any ATOM send custom messages to connected clients — from both Ruby and JavaScript.</p>
+        <p>Real-time push via ActionCable's <code>ActivityLogChannel</code>. Turn one setting on, and every record created, updated or destroyed is announced to the connected clients. Topic-based routing lets any ATOM send custom messages to connected clients — from both Ruby and JavaScript.</p>
         <button class="integ-link" data-md="ACTIONCABLE.md">Read the docs →</button>
       </div>
 
@@ -1332,12 +1334,12 @@
         <button class="integ-link" data-md="REST_API.md">Read the docs →</button>
       </div>
 
-      <!-- Sidekiq -->
+      <!-- Background jobs -->
       <div class="integ-card">
         <div class="integ-icon">⚙️</div>
         <span class="tag tag-green2">Background</span>
-        <h3>Sidekiq Background Jobs</h3>
-        <p>Sidekiq is pre-configured with sensible queue defaults. Scheduled LDAP user import (<code>BackgroundLdapImportJob</code>), custom workers, and retry logic work without any additional setup. Backed by KeyDB / Redis already in the devcontainer.</p>
+        <h3>Background Jobs</h3>
+        <p>Jobs run on Solid Queue, in the application's own PostgreSQL database: no Redis to install. Schedules are settings in the admin interface, such as the LDAP user import. Failed jobs are kept and shown in Mission Control at <code>/jobs</code>, and nothing is retried unless you ask for it.</p>
         <button class="integ-link" data-md="GUIDE.md">Read the docs →</button>
       </div>
 
@@ -1468,10 +1470,8 @@
         <span class="tag tag-blue">Reference</span>
         <h3>React Frontend Reference</h3>
         <p>
-          Full API reference for <code>thecore-auth</code>: provider architecture,
-          <code>useAuth</code>, <code>useConfig</code>, <code>useAlert</code>,
-          <code>useModal</code>, Axios instance, route guards, CSS variables,
-          IndexedDB utilities, and ActionCable setup.
+          How to connect <code>thecore-auth</code> to a Thecore backend: the configuration,
+          the session and its token, calls to the API, admin pages and ActionCable.
         </p>
         <button class="integ-link react-card-link" data-md="REACT_FRONTEND.md">Read the docs →</button>
       </div>
@@ -1487,7 +1487,7 @@
   <div class="container">
     <h2>Start building in minutes,<br />not days.</h2>
     <p>
-      Open the devcontainer, create an app, add your first ATOM.
+      Open a Workspace, create an app, add your first ATOM.
       Your API and admin panel are ready before lunch.
     </p>
     <div class="hero-actions">

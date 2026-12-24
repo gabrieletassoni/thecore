@@ -36,3 +36,7 @@ Tests an agent writes by reading the code they test only restate that code, so a
 
 - The adoption audit costs maintainer time per seam. [Prototype the functional-description flow on one ATOM](https://github.com/gabrieletassoni/thecore/issues/33) measures how much, and whether a dedicated skill is worth writing.
 - On existing code many tests pass immediately. That is expected: only disagreements between the confirmed description and the code turn red, and those become `disputed` entries with bug tickets.
+
+## Amendment 2026-12-24: where the rules live (thecore#57)
+
+From `thecore_generators` 3.24.0 an ATOM's `CLAUDE.md` is short and only points to its `docs/BEHAVIOUR_INVENTORY.md`. The rules for the entries are this ADR and the `behaviour-inventory` skill of the `thecore-skills` plugin.

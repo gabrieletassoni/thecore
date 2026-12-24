@@ -13,28 +13,34 @@ The `model_driven_api` gem provides a schema-driven REST API: every ActiveRecord
 
 ---
 
-## Quick start (5 minutes)
+## Quick start
 
-```ruby
-# Gemfile or *.gemspec
-gem 'model_driven_api'
-```
+A new Thecore application already has the gem, and every model you add gets its endpoints. From the application's folder:
 
 ```bash
-bundle install
-
-# Add models via migrations
-rails g migration AddLocation name:string:index description:text:index
-rails g migration AddProduct name:string:index code:string:uniq location:references
-
-rails db:migrate
-rails thecore:db:seed
-rails s
+bin/rails generate model Location name:string:index description:text
+bin/rails generate model Product name:string:index code:string:uniq location:references
+bin/rails db:migrate
+bin/rails thecore:db:seed
+bin/rails server
 ```
 
-The seed step creates a default admin user. The initial password is stored in `.passwords` in the project root.
+The seed creates the first admin, `admin@<BASE_DOMAIN>` (`admin@example.com` by default). Its password is `ADMIN_PASSWORD` when set, otherwise a random one in `storage/admin_initial_password` ([AUTHENTICATION.md](AUTHENTICATION.md#first-admin)).
 
-Use [Insomnia](https://insomnia.rest/) to explore the endpoints by importing the test collection from `test/insomnia/` and setting `base_url`, `email`, and `password` in the environment.
+```bash
+# sign in: the token is in the answer's Token header
+TOKEN=$(curl -si http://localhost:3000/api/v2/authenticate -H 'Content-Type: application/json' \
+  -d "{\"auth\":{\"email\":\"admin@example.com\",\"password\":\"$(cat storage/admin_initial_password)\"}}" \
+  | grep -i '^token:' | cut -d' ' -f2 | tr -d '\r')
+
+curl -s "http://localhost:3000/api/v2/products?always_ok=true" -H "Authorization: Bearer $TOKEN"
+```
+
+To explore the endpoints, open `http://localhost:3000/info/swagger` after signing in to the admin UI, or save the application's own [OpenAPI document](#swagger) and import it in Insomnia, Postman or Bruno:
+
+```bash
+curl -s http://localhost:3000/api/v2/info/swagger -H "Authorization: Bearer $TOKEN" > swagger.json
+```
 
 ---
 
@@ -42,7 +48,7 @@ Use [Insomnia](https://insomnia.rest/) to explore the endpoints by importing the
 
 A frontend served from another origin can call `/api/*`, `/cable` and the Active Storage file URLs
 the API returns (downloads with `fetch`): `/rails/active_storage/*`, or `/blobs/*`, `/disk/*` and
-`/representations/*` on installations whose Active Storage prefix is `/` (every SPOT installation).
+`/representations/*` on installations whose Active Storage prefix is `/` (when Active Storage is under the app's routes prefix).
 Both the blob redirect (302) and the file it points to carry the CORS headers (model_driven_api
 3.25.2). The backend owns CORS, preflights included: an nginx in front of it must not add or answer CORS
 itself (duplicated `Access-Control-*` headers break browsers). The server allows the origins in its `CORS_ORIGINS` setting (unset:
@@ -146,8 +152,7 @@ Authorization: Bearer <token>
 
 Since model_driven_api 3.25.0 this is the only accepted form for a user's token: a bare token
 (`Authorization: <token>`), another scheme (`Token <token>`, lowercase `bearer`) or the token in a
-query parameter answers **401**. Machine-to-machine tokens generated in RailsAdmin (Spot
-installations) are read by their own command and are not affected. With axios:
+query parameter answers **401**. Machine-to-machine tokens are read by their own command and are not affected. With axios:
 
 ```js
 api.interceptors.request.use((config) => {
@@ -188,8 +193,7 @@ server's setting, not the client's). Every token carries `exp`.
 **Expose the header:** the server lists `Token` in `Access-Control-Expose-Headers`, so a browser
 frontend on another origin can read it (`response.headers.token` in axios).
 
-**Single session** (only where the server sets `ALLOW_MULTISESSIONS=false`, no Bancolini
-installation does): a login invalidates the user's other tokens, and each renewal invalidates the
+**Single session** (only where the server sets `ALLOW_MULTISESSIONS=false`): a login invalidates the user's other tokens, and each renewal invalidates the
 token just used, so always send the **latest** token and avoid two requests in flight with the same
 one.
 
@@ -504,9 +508,9 @@ PUT  /api/v2/projects/7?do=bulk_update_rows # an action that writes
 Examples:
 
 ```js
-// worked hours of a user (MyApp)
+// the worked hours of a user
 await api.get("/time_tables/custom_action/worked_hours", { params: { user_id: 12, from, to } });
-// print a label (Spot printers)
+// print a label
 await api.get(`/printers/${printerId}`, { params: { do: "print_single_barcode", barcode: "B123" } });
 ```
 
@@ -518,7 +522,7 @@ Rules (model_driven_api 3.25.0):
   (generic Ruby methods such as `to_json` are not).
 - **Authentication**: a JWT, except for actions the endpoint declares `public_action` (e.g. the push
   VAPID key, an OTP request): those need none, and never receive a `current_user_id` from the
-  client. Subject actions (MyBooking's employees) take the employee session token instead.
+  client. Subject actions (a person who is not a user, such as an employee) take the employee session token instead.
 - **Authorization**: each action checks what it needs itself. An installation can additionally turn
   on the setting `security.authorize_custom_actions`: then every non-public action needs the CanCan
   permission named after it (`can :worked_hours, TimeTable`, `can :print_single_barcode, Printer`),
@@ -532,8 +536,7 @@ Rules (model_driven_api 3.25.0):
 
 ## Printing labels (printers)
 
-Where the installation has network printers (thecore_print_commons 3.5.0; MyShop, MyStore,
-MyLabel):
+Where the installation has network printers (thecore_print_commons 3.5.0):
 
 ```js
 // print one label on printer 3: each line of its template's translation matrix names a parameter
