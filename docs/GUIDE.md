@@ -86,8 +86,6 @@ Every Thecore command runs from a terminal of the Workspace, or from the Thecore
 | Create an App, Create an ATOM | `thecore-workspace add-app --new` / `add-atom --new` | anywhere in the Workspace |
 | Add a Model, Add a DB Migration, Add a Root Action, Add a Member Action, Add a Collection Action, Check Practices | the `thecore_generators` generators and tasks | on a folder of an app (`apps/<app>`) or of an ATOM (`atoms/<atom>`); anywhere else the extension asks which one |
 
-> **Paths.** In a Workspace, apps are in `apps/` and ATOMs in `atoms/`. Where a section below still says `vendor/submodules/<atom>`, the folder ATOMs had inside each app before the Workspace, read `atoms/<atom>`.
-
 ---
 
 ### 3.1 Create or open a Workspace
@@ -184,6 +182,11 @@ production reads only `DATABASE_URL`. See [Databases](https://github.com/gabriel
 **RuboCop.** The app lints with the ATOM CI line's cops, at the versions its lint job installs,
 instead of Rails' omakase style: `bundle exec rubocop` locally is what the CI runs.
 
+**System tests.** The template writes none. To drive the admin interface in a browser, copy
+[`application_system_test_case.rb` and `system/sign_in_test.rb`](https://github.com/gabrieletassoni/thecore/tree/master/samples/test)
+into the app's `test/`, then run them as
+[the Workspace guide](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/daily-work/host-app.md#test-it) says.
+
 **What it deliberately does not do:** it produces a generic, blank app, with no customer-specific
 customization. See [ADR 0005](adr/0005-app-template-scoped-to-rails-new-m-assets-sourced-from-thecore-samples.md)
 and [ADR 0007](adr/0007-github-actions-ci-sample-non-interactive-app-template-and-final-vscode-delegations.md)
@@ -206,15 +209,15 @@ end
 
 Then `bundle install`. (The VS Code "Add a ..." commands offer to add it for you when it's missing.) This applies once per application, not per model — every `rails generate model`/`rails generate migration` afterward (main app or any ATOM) picks up Thecore's conventions with no further setup.
 
-**Primary way — plain terminal:** from the host app root,
+**In a terminal**, from the app's folder, `apps/<app>`:
 
 ```bash
-bundle exec rails generate model CustomerOrder total:decimal status:string
+bin/rails generate model CustomerOrder total:decimal status:string
 ```
 
 `thecore_generators`' Railtie registers `config.app_generators.orm :thecore, ...`, so this is not a special command — it *is* `rails generate model`, transparently running Thecore's own scaffolding underneath. `rails generate migration` behaves the same way (see [§4.3](#43-add-a-database-migration)). See [ADR 0002](adr/0002-thecore-generators-gem-and-generator-hook-mechanism.md) for why the framework hooks Rails' native generator commands instead of inventing a new one.
 
-**Also available — VS Code extension:** right-click on **any folder outside** `vendor/submodules/` (e.g. the project root or `app/models/`) and select "Thecore 3: Add a Model". This remains a fully supported way to scaffold a model; it now delegates to the exact same generator described above instead of its own JS implementation, so the result is identical either way.
+**In VS Code:** right-click the app's folder, `apps/<app>`, and select "Thecore 3: Add a Model". It runs the same generator.
 
 **Inputs:**
 
@@ -235,6 +238,8 @@ app/
     customer_order.rb                          ← plain ApplicationRecord subclass, no concern includes
 
 test/
+  fixtures/
+    customer_orders.yml
   models/
     customer_order_test.rb                     ← test generation is never suppressed
 ```
@@ -244,7 +249,7 @@ No `Api::`/`RailsAdmin::`/`Endpoints::` concern file is generated. `CustomerOrde
 **Opting into a concern at generation time**, when customization is already known to be needed:
 
 ```bash
-bundle exec rails generate model CustomerOrder total:decimal status:string \
+bin/rails generate model CustomerOrder total:decimal status:string \
   --with-api-concern --with-admin-concern
 ```
 
@@ -306,30 +311,39 @@ The options (public or private, and so where its gem is published), what the com
 
 **Gemspec dependencies:**
 
-Dependencies are opt-in (ADR 0012): the generated gemspec depends only on Rails, on the Rails line of
-the ATOM CI line. Add the Thecore ATOMs yours builds on, each at `~> X.Y` of the version your host
-apps use:
+Dependencies are opt-in (ADR 0012): without options the generated gemspec depends only on Rails, on
+the Rails line of the ATOM CI line. Name the Thecore ATOMs yours builds on when you create it:
 
-```ruby
-spec.add_dependency "rails", ">= 8.1", "< 8.2"
-spec.add_dependency "thecore_backend_commons", "~> 3.16" # added by hand
+```bash
+thecore-workspace add-atom --new tcp_debugger --summary "Tests TCP connections" \
+  --with thecore_ui_rails_admin,model_driven_api
 ```
 
-If your ATOM depends on another ATOM that already pulls in `thecore_ui_rails_admin` or
-`model_driven_api`, you only need to declare the other ATOM. The generator can also write them, with
-its `--with` option ([§4.2.1](#421-the-thecoreatom-generator-terminal-alternative)).
+Each becomes a dependency at `~> X.Y` of the version in the `Gemfile.lock` of the Workspace's app
+(`--versions-from <app>` says which, when there are several), and `lib/<atom>.rb` requires it:
 
-**Autoloading dependencies:**
-
-Each gem you add to the `.gemspec` needs a `require` in `lib/[atom_name].rb` (the generator writes
-the ones of its `--with` ATOMs):
+```ruby
+# tcp_debugger.gemspec
+spec.add_dependency 'model_driven_api', '~> 3.26'
+spec.add_dependency 'rails', '>= 8.1', '< 8.2'
+spec.add_dependency 'thecore_ui_rails_admin', '~> 3.15'
+```
 
 ```ruby
 # lib/tcp_debugger.rb
-require "thecore_backend_commons"
-require "tcp_debugger/version"
-require "tcp_debugger/engine"
+require 'thecore_ui_rails_admin'
+require 'model_driven_api'
+require 'tcp_debugger/version'
+require 'tcp_debugger/engine'
 ```
+
+If your ATOM depends on another ATOM that already brings one of these gems, declare only the other
+ATOM. For a dependency added later, write both lines by hand. If it is the first one to bring Devise
+or CanCanCan, the ATOM's **Dummy app** also needs the pieces of a host app that `--with` would have
+written, or it doesn't boot: `test/dummy/app/models/ability.rb`,
+`test/dummy/config/initializers/devise.rb`, `test/dummy/app/channels/application_cable/` and the
+`config.assets` stand-in in `test/dummy/config/application.rb`. The simplest source is a throwaway
+ATOM generated with that `--with` outside the Workspace ([§4.2.1](#421-the-thecoreatom-generator-terminal-alternative)).
 
 **Versioning:**
 
@@ -343,18 +357,16 @@ for Thecore 3 applications).
 ### 4.2.1 The `thecore:atom` generator (terminal alternative)
 
 A genuine Rails generator (`thecore_generators`'s `Thecore::Generators::AtomGenerator`): it writes
-the content of a new ATOM. `thecore-workspace add-atom --new` runs it for you; run it yourself, as
-the gem's `thecore-atom` executable, only for what that command doesn't pass, such as `--with`:
+the content of a new ATOM. `thecore-workspace add-atom --new` runs it for you, so you normally never
+run it yourself. To generate an ATOM's files alone, without a repo or a Workspace, use the gem's
+`thecore-atom` executable:
 
 ```bash
-cd <workspace>/atoms
 thecore-atom tcp_debugger --forge=github      # asks the rest
 ```
 
 It writes `./<name>` and nothing else: no git repository, no forge project, no app's `Gemfile`, and
-nothing is fetched. The rest, which `add-atom --new` does, is then yours: the commit on `release/3`,
-the repo on the forge, and `thecore-workspace add-atom <url>` to add it to the Workspace. It runs
-outside any app, and refuses to run from an app's root.
+nothing is fetched. It runs outside any app, and refuses to run from an app's root.
 
 `NAME` must be a valid gem name: lowercase letters, digits, underscores or hyphens, starting with a
 letter (e.g. `tcp_debugger`). It is underscored as Rails does: `my-atom` becomes the folder and the
@@ -427,8 +439,8 @@ ADRs 0011–0019 under `docs/adr/`):
 
 The line's [`README.md`](https://github.com/gabrieletassoni/thecore/blob/atom-ci/v3/README.md) is
 the reference for the caller files, the jobs and the file formats below; this section is the
-adoption path. `thecore:atom` (thecore_generators 3.19.0, ADR 0012) writes new ATOMs already on
-the line (steps 1–4 below, with nothing to freeze); an existing ATOM joins it with every step.
+adoption path for an existing ATOM. A new one is on the line from its first commit: its generator
+writes steps 1 to 5 and 7 below, with nothing to freeze.
 
 **What the line runs.** The same jobs, scripts and blocking rules on GitHub and GitLab:
 
@@ -438,17 +450,19 @@ the line (steps 1–4 below, with nothing to freeze); an existing ATOM joins it 
 | test | the minitest suite in `test/dummy` on PostgreSQL (`PG*` variables, no Redis), SimpleCov line + branch coverage against the ATOM's floor |
 | sbom | the gem SBOM `sbom/<gem>-<version>.cdx.json` (CycloneDX 1.7) and its `.sha256` (ADR 0016) |
 | security | brakeman (only where `app/` exists) and bundler-audit on a freshly resolved `Gemfile.lock` |
+| practices | no reloadable class extended in `after_initialize` (ADR 0020), with the check of `thecore_generators` |
+| pins | the one accepted form of an ATOM's version, `~> MAJOR.MINOR`, in the Gemfile and the gemspec |
 | licences | the licence gate: the SBOM against the Licence policy (ADR 0015) |
 | publish | release only, after every job above is green |
 
 | Moment | When | What blocks |
 | --- | --- | --- |
-| Push / PR | every push, pull requests to `release/3` | lint, test, sbom, brakeman (EOL checks excluded); bundler-audit only reports |
+| Push / PR | every push, pull requests to `release/3` | lint, test, sbom, practices, pins, licences, brakeman (EOL checks excluded); bundler-audit only reports |
 | Release | push to `release/3` with a new version in `lib/<name>/version.rb` | everything: bundler-audit too, and publishing needs every job and a valid SBOM |
 | Nightly | 05:00 Europe/Rome, dependencies resolved fresh | everything, plus brakeman's EOL checks, obsolete brakeman ignores and expired `.bundler-audit.yml` entries |
 
-The licence gate blocks at every moment once the ATOM switches it to blocking (step 7); until then
-it reports. CodeQL (GitHub) and GitLab SAST are report-only and never block. On GitLab, Secret
+The licence gate blocks at every moment, from the first commit of a new ATOM; an ATOM joining the
+line may keep it report-only until its open licence questions are closed (step 7). CodeQL (GitHub) and GitLab SAST are report-only and never block. On GitLab, Secret
 Detection blocks at every moment: a push scans the commits it brings, the nightly the current files.
 A false positive gets an inline `gitleaks:allow` comment with its reason. On GitHub the repository's
 own secret scanning alerts do this work; the line has no job for it.
@@ -459,8 +473,8 @@ own secret scanning alerts do this work; the line has no job for it.
    README: `.github/workflows/gempush.yml` calling
    `gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` with `publish-target:
    rubygems`, or a `.gitlab-ci.yml` that includes `ci/versions.yml` and `ci/gitlab/atom-ci.yml`
-   from `raw.githubusercontent.com` with `ATOM_CI_PUBLISH_TARGET:
-   https://gems.bancolini.com/`. Delete what the line now provides: the old jobs, the GitLab SAST /
+   from `raw.githubusercontent.com` with `ATOM_CI_PUBLISH_TARGET` set to
+   your gem server's URL. Delete what the line now provides: the old jobs, the GitLab SAST /
    Secret Detection includes, the `security-summary` job and `script/security_summary.rb` with its
    test. The GitHub nightly is the caller's `schedule:`; the GitLab nightly is a pipeline schedule,
    outside the file.
@@ -514,7 +528,7 @@ own secret scanning alerts do this work; the line has no job for it.
        note: Unused; removal tracked in <issue>.
    ```
 
-   The gate starts report-only. Once the ATOM's own licence declaration and investigation issues
+   For an ATOM joining the line the gate starts report-only. Once the ATOM's own licence declaration and investigation issues
    are closed, switch it to blocking: `licence-gate: blocking` under the GitHub caller's `with:`,
    or `ATOM_CI_LICENCE_GATE: blocking` in the GitLab caller's `variables:`.
 8. **Optional integrations.** Every guard on a constant outside the ATOM's dependency closure
@@ -545,24 +559,22 @@ the tests and the code change in the same commit (ADR 0013).
 
 **When to use:** when you need to alter the database schema from within an ATOM (add a table, add a column, etc.) without generating a full model.
 
-> Requires `thecore_generators` in the host app's `Gemfile` — see the prerequisite in [§3.3](#33-add-models-to-the-main-application). It's a host-app-level dependency even when you're targeting an ATOM: `rails generate` always runs against the booted host application.
+**The generators run in a host app**, also when they write into an ATOM: the app is what has
+`thecore_generators` in its `Gemfile` (see the prerequisite in [§3.3](#33-add-models-to-the-main-application)),
+and `--atom=NAME` sends the files to `atoms/NAME`. Any app of the Workspace will do; use the one the
+ATOM is [linked](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/daily-work/try-an-atom.md) to, so that you can migrate and try the result there.
 
-**Primary way — plain terminal**, from inside the ATOM's own directory:
-
-```bash
-cd vendor/submodules/tcp_debugger
-bundle exec rails generate migration AddTimeoutToConnections timeout:integer retries:integer
-```
-
-Or from anywhere, with an explicit target:
+**In a terminal:**
 
 ```bash
-bundle exec rails generate migration AddTimeoutToConnections timeout:integer retries:integer --atom=tcp_debugger
+cd apps/my_app
+bin/rails generate migration AddTimeoutToConnections timeout:integer retries:integer --atom=tcp_debugger
+bin/rails db:migrate
 ```
 
-The same context detection described in [§4.4](#44-add-a-model-to-an-atom) applies here: the migration file is written directly into the ATOM's own `db/migrate/`, with no separate "generate then move" step.
+`--atom` also takes the folder of an ATOM's ticket worktree, `worktrees/<folder>`.
 
-**Also available — VS Code extension:** right-click on the **ATOM root folder** inside `vendor/submodules/` (e.g. `vendor/submodules/tcp_debugger`) and select "Thecore 3: Add a DB Migration"; it delegates to the same generator with the matching `--atom=NAME`.
+**In VS Code:** right-click the ATOM's folder, `atoms/tcp_debugger`, and select "Thecore 3: Add a DB Migration". It runs the same generator, and asks which app to run it from when the Workspace has several.
 
 **Inputs:**
 
@@ -574,13 +586,15 @@ The same context detection described in [§4.4](#44-add-a-model-to-an-atom) appl
 **Result:**
 
 ```
-vendor/submodules/tcp_debugger/
+atoms/tcp_debugger/
   db/
     migrate/
-      20240315130000_add_timeout_to_connections.rb
+      20261224130000_add_timeout_to_connections.rb
 ```
 
-> Keeping migrations inside the ATOM ensures the feature domain is fully self-contained and portable.
+> Keeping migrations inside the ATOM ensures the feature domain is fully self-contained and portable: `config/initializers/add_to_db_migration.rb` adds them to the migrations of every app that uses the ATOM.
+
+After a migration, bring the ATOM's own test database up to date too, with `(cd test/dummy && bin/rails db:prepare)` in the ATOM's folder, and commit the `test/dummy/db/schema.rb` it writes together with the migration: the ATOM's CI takes its tables from there.
 
 If any field here is a `references` column, this also wires the inverse association on the referenced model — see [§4.4.1](#441-inverse-association-wiring-any-context).
 
@@ -588,43 +602,35 @@ If any field here is a `references` column, this also wires the inverse associat
 
 ### 4.4 Add a model to an ATOM
 
-> Requires `thecore_generators` in the host app's `Gemfile` — see the prerequisite in [§3.3](#33-add-models-to-the-main-application).
-
-**Primary way — plain terminal:** run the identical `rails generate model` command from *inside* the ATOM's own directory:
+**In a terminal**, the same command as for an app's model, with `--atom`:
 
 ```bash
-cd vendor/submodules/tcp_debugger
-bundle exec rails generate model TcpConnection host:string port:integer status:string
+cd apps/my_app
+bin/rails generate model TcpConnection host:string port:integer status:string --atom=tcp_debugger
 ```
 
-`Thecore::Generators::WorkspaceContext` detects that the invoking terminal's working directory sits inside `vendor/submodules/<atom>/` (by gemspec presence — a Ruby port of the VS Code extension's own `workspaceContext.js` check) and redirects the model, test, and migration files into that ATOM's own `app/models`/`test`/`db/migrate`, instead of the host app's. You can equally run it from the host app root — or any other directory, including CI — with an explicit override:
-
-```bash
-bundle exec rails generate model TcpConnection host:string port:integer status:string --atom=tcp_debugger
-```
-
-**Also available — VS Code extension:** right-click on the **ATOM root folder** inside `vendor/submodules/` and select "Thecore 3: Add a Model". It delegates to the same generator, invoked with the matching `--atom=NAME`.
+**In VS Code:** right-click the ATOM's folder, `atoms/tcp_debugger`, and select "Thecore 3: Add a Model".
 
 **Inputs:** same as [§3.3](#33-add-models-to-the-main-application) — model name (PascalCase), migration fields (`field:type` pairs).
 
 **What it generates, by default:**
 
 ```
-vendor/submodules/tcp_debugger/
+atoms/tcp_debugger/
   app/
     models/
       tcp_connection.rb                      ← plain ApplicationRecord subclass, no concern includes
   db/
     migrate/
-      20240315130000_create_tcp_connections.rb
+      20261224130000_create_tcp_connections.rb
   test/
+    fixtures/
+      tcp_connections.yml
     models/
       tcp_connection_test.rb
 ```
 
 As in the main application, no `Api::`/`RailsAdmin::`/`Endpoints::` concern file is generated by default — `--with-api-concern`/`--with-admin-concern` scaffold one at generation time, and adding a concern by hand later remains the common path. See [§3.3](#33-add-models-to-the-main-application) for the full flag/output detail (identical here) and [§1](#1-philosophy) / [ADR 0001](adr/0001-application-record-defaults-over-generated-concerns.md) for why.
-
-Unlike the pre-`thecore_generators` flow, there is no separate "generate, then move the files into the ATOM" step: placement inside the ATOM happens directly, in one command.
 
 ---
 
@@ -635,7 +641,7 @@ Rails' own `references`/`add_reference` migration generator only ever wires the 
 **Example.** Adding a `tcp_connection:references` column to a new `Log` model:
 
 ```bash
-bundle exec rails generate model Log message:text tcp_connection:references
+bin/rails generate model Log message:text tcp_connection:references --atom=tcp_debugger
 ```
 
 Run from a real terminal, this prompts once per `references` attribute, defaulting to `has_many`:
@@ -656,7 +662,7 @@ Accepting the default (or letting a non-interactive invocation — CI, the VS Co
 # a `references` column targeting this model is added elsewhere.
 # Do not hand-edit the generated section: a future generator run may
 # append to it again, and hand edits are not accounted for.
-module ConcernTcpConnection
+module TcpDebuggerConcernTcpConnection
   extend ActiveSupport::Concern
 
   included do
@@ -665,13 +671,20 @@ module ConcernTcpConnection
 end
 ```
 
-...and registers it in the `model_concerns` initializer of the app's class
-(`config/application.rb`) or, in an ATOM, of its engine (`lib/<atom>/engine.rb`), added when missing:
+The module is named `<Owner>Concern<Model>`, where the owner is the ATOM's gem, or `MainApp` in an app
+(`MainAppConcernTcpConnection`): an app and several ATOMs can each extend the same model, while two
+modules with one name would stop the boot. A concern file written by a `thecore_generators` before
+3.24.0 keeps its `ConcernTcpConnection`; if two of yours collide, rename one by hand, in its file and
+in its registration.
+
+The generator registers the module in the `model_concerns` initializer of the ATOM's engine
+(`lib/<atom>/engine.rb`) or, in an app, of its class (`config/application.rb`, as
+`main_app.model_concerns`), added when missing:
 
 ```ruby
-initializer "main_app.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+initializer "tcp_debugger.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
   app.config.to_prepare do
-    TcpConnection.include ConcernTcpConnection
+    TcpConnection.include TcpDebuggerConcernTcpConnection
   end
 end
 ```
@@ -681,6 +694,11 @@ survives a reload; the initializer's place, after every gem's default modules, l
 JSON defaults as they are ([ADR 0020](adr/0020-reloadable-classes-are-extended-in-to-prepare.md);
 thecore_generators 3.23.0). A registration an older release wrote in
 `config/initializers/after_initialize.rb` is not repeated.
+
+**The fixtures.** Rails writes a fixture for the new model too, which refers to a record of the
+other one (`tcp_connection: one`). When that model is another gem's, no fixture defines the record,
+and every test of the app or ATOM fails with `Foreign key violations found in your fixture data`:
+add a `test/fixtures/tcp_connections.yml` that defines it, or delete the generated fixture.
 
 **Nothing that can break boot.** A polymorphic reference (`commentable:references{polymorphic}`)
 has no single target model: the generator writes nothing and says to add the inverse by hand on
@@ -698,8 +716,8 @@ This is the same mechanism [§4.5](#45-extend-a-model-from-another-atom) already
 ```
 dependency  Cross-boundary reference: TcpConnection lives in tcp_debugger, but the generated
             concern was written into vehicle_registry (ADR 0003: the concern always lives in
-            the invoking app/ATOM). Add a gem dependency in this ATOM's gemspec, e.g.:
-            spec.add_dependency "tcp_debugger"
+            the invoking app/ATOM). Add a gem dependency in this ATOM's gemspec,
+            e.g.: spec.add_dependency "tcp_debugger", "~> X.Y"
 ```
 
 Adding that dependency line is a deliberate manual step — a new gem dependency is architecturally significant enough to want a human's eyes, consistent with every other ATOM-boundary crossing in Thecore.
@@ -712,11 +730,11 @@ See [ADR 0003](adr/0003-migration-driven-inverse-association-wiring.md) for the 
 
 When you need to add behaviour (validations, associations, callbacks, admin UI configuration) to a model that is defined in a **different** ATOM or gem, do not modify that gem directly. Instead:
 
-1. Create a concern file in `config/initializers/` of the consuming ATOM, named `concern_[model_name].rb`:
+1. Create a concern file in `config/initializers/` of the consuming ATOM, named `concern_[model_name].rb`, with a module named `<Owner>Concern<Model>` (`MainAppConcern<Model>` in the main app), so that it never meets another gem's:
 
 ```ruby
 # config/initializers/concern_tcp_connection.rb
-module ConcernTcpConnection
+module VehicleRegistryConcernTcpConnection
   extend ActiveSupport::Concern
 
   included do
@@ -734,7 +752,7 @@ module VehicleRegistry
     # Keep it the last initializer: the ones declared after it would wait for it too.
     initializer "vehicle_registry.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
       app.config.to_prepare do
-        TcpConnection.include ConcernTcpConnection
+        TcpConnection.include VehicleRegistryConcernTcpConnection
       end
     end
   end
@@ -751,244 +769,176 @@ This pattern keeps each ATOM self-contained while allowing cross-ATOM compositio
 
 ### 4.6 Add a root action
 
-**Command:** `Thecore 3: Add a Root Action`
-
 **When to use:** when you need a new section in the `rails_admin` main navigation menu — typically a dashboard view, a monitoring panel, or any page not directly tied to a specific model row.
 
-**How to invoke:** right-click on the **ATOM root folder** inside `vendor/submodules/` and select "Thecore 3: Add a Root Action".
+**In a terminal:**
 
-**Inputs requested:**
+```bash
+cd apps/my_app
+bin/rails generate thecore:root_action connection_dashboard --atom=tcp_debugger
+```
 
-| Input | Format | Example |
-|---|---|---|
-| Action name | snake_case | `connection_dashboard` |
+**In VS Code:** right-click the ATOM's folder, `atoms/tcp_debugger`, and select "Thecore 3: Add a Root Action".
+
+**Input:** the action's name, in snake_case (`connection_dashboard`). Without `--atom` the action goes in the app itself, with its definition in `config/root_actions/`.
 
 **What it generates:**
 
 ```
-vendor/submodules/tcp_debugger/
+atoms/tcp_debugger/
   lib/
     root_actions/
       connection_dashboard.rb          ← RailsAdmin action definition
   app/
     assets/
       javascripts/rails_admin/actions/
-        connection_dashboard.js        ← ActionCable WebSocket client
+        connection_dashboard.js        ← ActionCable subscription, button handler
       stylesheets/rails_admin/actions/
         connection_dashboard.scss      ← styles with loader animation
     views/rails_admin/main/
       connection_dashboard.html.erb    ← ERB template with loader
   config/
+    initializers/
+      after_initialize.rb              ← updated: requires the action
+      assets.rb                        ← updated: precompiles its assets
     locales/
-      en.yml                           ← updated with action label
-      it.yml                           ← updated with action label
+      en.yml                           ← updated with the action's labels
+      it.yml                           ← updated with the action's labels
 ```
 
-The action file (`connection_dashboard.rb`) registers the entry in the `rails_admin` sidebar:
+The action file registers the entry in the `rails_admin` sidebar. Without its comments:
 
 ```ruby
-module RailsAdmin
-  module Config
-    module Actions
-      class ConnectionDashboard < RailsAdmin::Config::Actions::Base
-        RailsAdmin::Config::Actions.register(self)
-        register_instance_option :root? do true end
-        register_instance_option :collection? do false end
-        register_instance_option :member? do false end
-        register_instance_option :link_icon do 'fa fa-dashboard' end
-        register_instance_option :http_methods do [:get, :post] end
-        register_instance_option :controller do
-          proc do
-            # controller logic here
-          end
-        end
+RailsAdmin::Config::Actions.add_action "connection_dashboard", :base, :root do
+  show_in_sidebar true
+  show_in_navigation false
+  breadcrumb_parent [nil]
+  member false
+  collection false
+  link_icon 'fas fa-file'
+  http_methods [:get]
+  controller do
+    proc do
+      if request.format.json?
+        status = 200
+        message = "Hello World!"
+        ActionCable.server.broadcast("messages", { topic: :connection_dashboard, status: status, message: message})
+        render json: {message: message}.to_json, status: status
       end
     end
   end
 end
 ```
 
-The JavaScript file sets up an ActionCable subscription for real-time updates:
+Put your logic in the `controller` block. An instance variable set there reaches the view; a request for JSON, like the one the view's button sends, gets the JSON. `rails_admin` shows the action only to the users authorized for it. To narrow that further, add a `visible do … end` block that starts with `authorized? &&`: the block runs at every request, while a plain value would be evaluated once, at boot.
+
+The JavaScript file subscribes to `ActivityLogChannel` and shows the messages of its own topic, as they arrive:
 
 ```javascript
-// ActionCable subscription for connection_dashboard
-document.addEventListener('DOMContentLoaded', () => {
-  const consumer = ActionCable.createConsumer();
-  consumer.subscriptions.create({ channel: 'ConnectionDashboardChannel' }, {
-    received(data) { /* update UI */ }
-  });
-});
+received(data) {
+    if(data["topic"] == "connection_dashboard") {
+        document.getElementById('connection_dashboard-response').textContent = data["message"];
+    }
+}
 ```
 
-**Example workflow:**
+The installation must have turned that channel on ([ACTIONCABLE.md](ACTIONCABLE.md#record)).
 
-```
-1. Right-click vendor/submodules/tcp_debugger in the Explorer.
-2. Select "Thecore 3: Add a Root Action".
-3. Enter: connection_dashboard
-4. The action appears in the rails_admin sidebar after reloading the server.
-```
+Restart the server to see the new action: `after_initialize.rb` runs at boot. A worked example, with its tests, is in [WALKTHROUGH.md, Step 6](WALKTHROUGH.md#step-6--add-a-root-action-fleet-dashboard).
 
 ---
 
 ### 4.7 Add a member action
 
-**Command:** `Thecore 3: Add a Member Action`
-
 **When to use:** when you need a button or link on each row of a model's list view in `rails_admin` — for example, a "Test connection" button on each `TcpConnection` row.
 
-**How to invoke:** right-click on the **ATOM root folder** inside `vendor/submodules/` and select "Thecore 3: Add a Member Action".
+**In a terminal:**
 
-**Inputs requested:**
-
-| Input | Format | Example |
-|---|---|---|
-| Action name | snake_case | `test_connection` |
-
-**What it generates:**
-
-```
-vendor/submodules/tcp_debugger/
-  lib/
-    member_actions/
-      test_connection.rb          ← RailsAdmin member action definition
-  app/
-    assets/
-      javascripts/rails_admin/actions/
-        test_connection.js        ← XHR / form submission handler
-      stylesheets/rails_admin/actions/
-        test_connection.scss
-    views/rails_admin/main/
-      test_connection.html.erb
-  config/
-    locales/
-      en.yml                      ← updated
-      it.yml                      ← updated
+```bash
+cd apps/my_app
+bin/rails generate thecore:member_action test_connection --atom=tcp_debugger
 ```
 
-Unlike root actions, member actions operate on a specific model instance. The action definition specifies which models the button appears for:
+**In VS Code:** right-click the ATOM's folder, `atoms/tcp_debugger`, and select "Thecore 3: Add a Member Action".
+
+It writes the same set of files as a root action ([§4.6](#46-add-a-root-action)), with the definition in `lib/member_actions/test_connection.rb`.
+
+A member action operates on one record, `@object`. As generated, its button is on the records of every model: say which ones it is for, with a `visible` block, where `bindings[:object]` is the record:
 
 ```ruby
-register_instance_option :visible? do
+visible do
   authorized? && bindings[:object].is_a?(TcpConnection)
 end
 ```
 
-The JavaScript handles the interaction:
-- A **GET request** can be used to fetch and display information client-side without a page reload.
-- A **PATCH form submission** can trigger a state change on the object.
+The generated `controller` block answers two kinds of request, and the generated page has a button for each:
 
-**Example workflow:**
+- a **`PATCH` form submission**, which changes the record and then redirects;
+- an **XHR `GET` request**, which returns JSON that the JavaScript shows without a page reload.
 
-```
-1. Right-click vendor/submodules/tcp_debugger in the Explorer.
-2. Select "Thecore 3: Add a Member Action".
-3. Enter: test_connection
-4. Edit the generated controller proc to implement the test logic.
-5. Edit the ERB template to display the result.
-```
+Edit that block and the view to implement the action. A worked example, with its tests, is in [WALKTHROUGH.md, Step 7](WALKTHROUGH.md#step-7--add-a-member-action-archive-vehicle).
 
 ---
 
 ### 4.8 Add a collection action
 
-**Command:** `Thecore 3: Add a Collection Action`, or `rails generate thecore:collection_action
-NAME` from a terminal (the command delegates to that generator, like Add a Root/Member Action;
-it ships in the first extension release after 3.10.0). It's the third sibling to
-`thecore:root_action`/`thecore:member_action` above, built from the exact same shared generator
-infrastructure — only its own action-type template differs.
-
 **When to use:** when you need an action that operates on a model's whole index — all records
 at once — rather than a single row (member action) or a page with no model scope at all (root
 action). A bulk export, a "recalculate all" button above the list view, a batch status change.
 
-**How to invoke:** right-click the **ATOM root folder** inside `vendor/submodules/` and select
-"Thecore 3: Add a Collection Action", or run the generator from that folder, or from the main
-app root with `--atom=NAME`:
+**In a terminal:**
 
 ```bash
-bundle exec rails generate thecore:collection_action bulk_export
+cd apps/my_app
+bin/rails generate thecore:collection_action bulk_export --atom=tcp_debugger
 ```
 
-**Inputs requested:**
+**In VS Code:** right-click the ATOM's folder, `atoms/tcp_debugger`, and select "Thecore 3: Add a Collection Action".
 
-| Input | Format | Example |
-|---|---|---|
-| Action name | snake_case | `bulk_export` |
-
-**What it generates:**
-
-```
-vendor/submodules/tcp_debugger/
-  lib/
-    collection_actions/
-      bulk_export.rb              ← RailsAdmin collection action definition
-  app/
-    assets/
-      javascripts/rails_admin/actions/
-        bulk_export.js            ← ActionCable WebSocket client
-      stylesheets/rails_admin/actions/
-        bulk_export.scss          ← styles with loader animation
-    views/rails_admin/main/
-      bulk_export.html.erb        ← ERB template with loader
-  config/
-    locales/
-      en.yml                      ← updated with action label
-      it.yml                      ← updated with action label
-```
-
-The action file registers a `:collection`-scoped action — the third-positional `:collection`
-argument to `add_action` is what tells RailsAdmin its scope, unlike Root/Member's `:root`/
-`:member`:
+It writes the same set of files as a root action ([§4.6](#46-add-a-root-action)), with the definition in `lib/collection_actions/bulk_export.rb`. The third argument of `add_action`, `:collection`, gives it its scope, and `@abstract_model` is the model whose list it was opened from. Without its comments:
 
 ```ruby
 RailsAdmin::Config::Actions.add_action "bulk_export", :base, :collection do
-  visible? authorized?
   link_icon 'fas fa-file'
   http_methods [:get]
   controller do
     proc do
-      # This runs against the whole model index - @abstract_model is available
-      # here to scope the collection this action operates on.
+      if request.format.json?
+        status = 200
+        message = "Hello World!"
+        ActionCable.server.broadcast("messages", { topic: :bulk_export, status: status, message: message})
+        render json: {message: message}.to_json, status: status
+      end
     end
   end
 end
 ```
 
-The starter template deliberately mirrors Root Action's simplicity (a minimal GET/JSON example
-with an `ActivityLogChannel` broadcast) rather than a fully-worked bulk-export implementation —
-it's a starting point to customize, not a finished feature. Companion JS/view/SCSS files, the
-`after_initialize.rb` require line, the `assets.rb` precompile line, and locale entries all work
-exactly like Root/Member Action's — see [§4.6](#46-add-a-root-action)'s own explanation of the
-require-line/idempotency mechanics, which applies identically here.
-
-**Example workflow:**
-
-```
-1. Right-click vendor/submodules/tcp_debugger → "Thecore 3: Add a Collection Action", enter
-   bulk_export (or, from that folder: rails generate thecore:collection_action bulk_export)
-2. Edit lib/collection_actions/bulk_export.rb to implement the actual export logic.
-3. Edit the ERB template and JS to trigger it and display progress/results.
-```
+The template is deliberately a minimal example, like the root action's, and not a finished bulk
+export: put the real logic in the `controller` block, then edit the view and the JavaScript to start
+it and show its result. As generated it is on every model's list; a `visible` block, as in
+[§4.7](#47-add-a-member-action), with `bindings[:abstract_model].model == TcpConnection`, keeps it on one.
 
 ---
 
 ### 4.9 What the action generators check and write
 
-The three action generators (root, member, collection; the VS Code commands delegate to them)
-share these rules (thecore_generators 3.21.0):
+The three action generators (root, member, collection) share these rules:
 
 - **ATOM needs RailsAdmin.** In an ATOM, the generator stops (exit `1`, nothing written) unless
   its gemspec depends on `thecore_ui_rails_admin`, directly or through another gem the app's
   `Gemfile.lock` resolves to it: the action and its `assets.rb` line need RailsAdmin and the asset
-  pipeline when the ATOM boots. Create the ATOM with `--with=thecore_ui_rails_admin`, or add
-  `spec.add_dependency "thecore_ui_rails_admin"`.
+  pipeline when the ATOM boots. Create the ATOM with `--with thecore_ui_rails_admin`
+  ([§4.2](#42-create-an-atom)).
 - **Locale entries.** `admin.actions.<name>` (`menu`, `title`, `breadcrumb`) goes under every
   locale key of each `config/locales/*.yml` (`en`, `it`, `pt-BR`, …; an empty file uses the locale
   its name ends with, `devise.en.yml` → `en`). A file that already holds the entry is not touched; a
   file with no locale key, or that isn't plain YAML (aliases `&x`/`*x`, dates), is skipped with a
   status line (add the entry by hand); a rewritten file loses its comments and quoting, and the
   output says `reformatted`.
+- **Registration.** One `require` line per action in `config/initializers/after_initialize.rb`, and one
+  precompile line in `config/initializers/assets.rb`, never added twice. Actions are never found by
+  scanning a folder: to drop one, remove its line.
 - **Starter JavaScript** writes the server's message with `textContent`, never `innerHTML`.
 - **Loaded again after a development reload.** RailsAdmin resets its configuration before every
   code reload; thecore_ui_rails_admin (>= 3.15.0, UIRA-063) then `load`s again every action file
@@ -1157,21 +1107,22 @@ Rules:
 ### Production Docker images
 
 The Thecore Docker images are built by the separate `thecore_devcontainer` repository, not by your
-app. Each is layered on the previous one:
+app:
 
 | Image | Dockerfile | Purpose |
 |---|---|---|
-| `gabrieletassoni/thecore-common:<version>` | `Dockerfile.common` | Base Ruby + OS dependencies |
-| `gabrieletassoni/thecore:<version>` | `Dockerfile.deploy` | Production Rails image (bundler configured for production) |
-| `gabrieletassoni/vscode-devcontainers-thecore:<version>` | `Dockerfile.dev` | Devcontainer image (Docker CLI, Rails, the Thecore extension) |
+| `gabrieletassoni/thecore-common` | `Dockerfile.common` | Full Ruby base with the compilers: an app's gems are built on it |
+| `gabrieletassoni/thecore-runtime` | `Dockerfile.runtime` | Slim Ruby base, with only what a running app needs |
+| `gabrieletassoni/thecore` | `Dockerfile.deploy` | On `thecore-runtime`: the base of every app's production image (bundler configured for production) |
+| `gabrieletassoni/vscode-devcontainers-thecore` | `Dockerfile.dev` | On `thecore-common`: the Workspace's devcontainer (Docker CLI, Rails, forge CLIs, `thecore-workspace`) |
 
-**Version scheme:** `<major>.<year>.<month>.<day>` — e.g. `3.2024.3.15`. The major version is read from `thecore_devcontainer`'s `version` file.
-
-`thecore_devcontainer`'s GitHub Actions workflow (`.github/workflows/main.yml`) builds and pushes all three images on every push to its `release/3` branch, every Sunday at midnight, and on manual dispatch, running `bin/build` (`bin/build-common`, `bin/build-for-dev`, `bin/build-for-deploy`). The same script can be run by hand from that repository after a `docker login`.
+Each is tagged `latest`, with its major (`3`) and with its version, `<major>.<year>.<month>.<day>` (e.g. `3.2026.12.24`). A GitHub Actions workflow of that repository builds and publishes them on every push to its `release/3` branch and every night, so that they carry the latest Debian security fixes, which a scan then checks.
 
 ### Building your app's image
 
-The app's CI builds its image with `/usr/bin/app-compile.sh` (shipped in the dev image), tagged with the app's `version` file. It uses a root `Dockerfile` when the app has one, otherwise the Thecore Dockerfile (`/etc/thecore/docker/Dockerfile`: `FROM gabrieletassoni/thecore:3`, `ADD . /app`, `bundle install`). That's why the App template removes the root `Dockerfile` `rails new` writes ([§3.2.1](#321-the-app-application-template-rails-new--m)): keep a root `Dockerfile` only to customize the build on purpose.
+`/usr/bin/app-compile.sh` (shipped in the dev image) builds the app's image, tagged with the app's `version` file. It uses a root `Dockerfile` when the app has one, otherwise the Thecore Dockerfile (`/etc/thecore/docker/Dockerfile`), which has two stages: it installs the gems on `thecore-common`, then copies the app with its bundle onto `thecore`, which has no compiler. That's why the App template removes the root `Dockerfile` `rails new` writes ([§3.2.1](#321-the-app-application-template-rails-new--m)): keep a root `Dockerfile` only to customize the build on purpose, in the same two stages.
+
+The build and deploy jobs are not in the CI of a new app: they are added to it when its deployment is set up. What releasing then looks like, from the release candidate on the test server to the promoted stable image, is in [Releasing a host app](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/releasing/host-app-release.md).
 
 ### Application deployment
 
@@ -1199,9 +1150,9 @@ The `docker-compose.net.yml` overlay wires all services to a `webproxy` Docker n
 - One `<customer>.env` file per installation (customer/tenant) on that host.
 - Optionally, an `image` file to use a custom backend image name (`backend-<content of image>`).
 
-A new app has no `vendor/deploytargets/`: create it with your first target. Until then the deploy jobs fail with `ERROR! This script must be run from the directory containing vendor/deploytargets folder.`
+A new app has no `vendor/deploytargets/`: create it with your first target. Without it the deploy stops with `ERROR! This script must be run from the directory containing vendor/deploytargets folder.`
 
-`/usr/bin/docker-deploy.sh` (run by the CI deploy jobs) iterates over all providers and their `.env` files, rsyncs the compose files to each Docker host over SSH, and runs `docker compose up -d` there with that `.env` file. Every variable of the `.env` file also reaches the `backend` and `worker` containers (`env_file`), so an installation can set a variable of its own; the fixed values of the compose file (`RAILS_ENV`, `DATABASE_URL`, …) can't be overridden from it. The deploy computes `IMAGE_TAG_BACKEND` itself (the registry image tagged with the app's `version`).
+`/usr/bin/docker-deploy.sh` (run by the app's deploy jobs) iterates over all providers and their `.env` files, rsyncs the compose files to each Docker host over SSH, and runs `docker compose up -d` there with that `.env` file. Every variable of the `.env` file also reaches the `backend` and `worker` containers (`env_file`), so an installation can set a variable of its own; the fixed values of the compose file (`RAILS_ENV`, `DATABASE_URL`, …) can't be overridden from it. The deploy computes `IMAGE_TAG_BACKEND` itself (the registry image tagged with the app's `version`).
 
 **A customer `.env`:**
 
@@ -1222,17 +1173,32 @@ LANG=it_IT.UTF-8
 
 `ADMIN_PASSWORD` is optional, and is a secret too: don't commit it either. If `ADMIN_PASSWORD` is unset or empty, the seed (thecore_auth_commons >= 3.6.2) creates the first admin, `admin@BASE_DOMAIN`, with a random password written to `/root/persistence/${COMPOSE_PROJECT_NAME}/storage/admin_initial_password` on the Docker host (mode `0600`, never logged; or `docker compose exec backend cat storage/admin_initial_password`). Change it after the first login and delete the file. The admin is created only on a database without one, so setting or changing `ADMIN_PASSWORD` later has no effect. Older backends fall back to the fixed `Change#1`.
 
-**Background jobs.** From `thecore_background_jobs` 3.1 (ADR 0017) every job runs on Solid Queue in the app's PostgreSQL database; a failed job is never retried and only the latest failed execution is kept (visible in Mission Control at `/jobs`); set `THECORE_JOB_RETRIES` or `THECORE_FAILED_JOBS_KEPT` in an installation's `.env` file to change that for that installation (see the app's `CLAUDE.md`, "Code conventions"). Recurring jobs are scheduled from the Settings `schedules → cron_for_<job_name>` (a cron expression; blank, or the Setting's **Enabled** unticked, switches the job off: `thecore_background_jobs` 3.5.0), and the jobs monitor at `/jobs` is for admins only. Mailers read their SMTP options from `thecore_backend_commons`' `SmtpConfig` (the `smtp` Settings).
+**Background jobs.** From `thecore_background_jobs` 3.1 (ADR 0017) every job runs on Solid Queue in the app's PostgreSQL database; a failed job is never retried and only the latest failed execution is kept (visible in Mission Control at `/jobs`); set `THECORE_JOB_RETRIES` or `THECORE_FAILED_JOBS_KEPT` in an installation's `.env` file to change that for that installation. Recurring jobs are scheduled from the Settings `schedules → cron_for_<job_name>` (a cron expression; blank, or the Setting's **Enabled** unticked, switches the job off: `thecore_background_jobs` 3.5.0), and the jobs monitor at `/jobs` is for admins only. Mailers read their SMTP options from `thecore_backend_commons`' `SmtpConfig` (the `smtp` Settings).
 
 **Mail, push and WebSocket settings** (`thecore_backend_commons` 3.19.0). Mail goes through SMTP only in production; development and test keep the app's own delivery method (`:test` in test). In the `smtp` Settings a blank or non-numeric `port` means `587` (`465` is SMTPS), `authentication` is case-insensitive (`none` or blank: no credentials), `enable_starttls_auto` is off for `false`, `f`, `0`, `no`, `off`, `n`, and the password is used exactly as typed (spaces kept). `bin/rails thecore_backend_commons:smtp:test[you@example.com]` needs the recipient and prints `ERROR: …` (exit 1) on any problem. Web Push: a failed push of a queued message (`PushDispatchJob`) is a failed job, visible in `/jobs`; a blank `vapid.contact_email` uses `smtp.from`; a blank or invalid `vapid.max_messages_per_subscriber` means 500; a seed run with a blank `vapid.public_key` writes a new key pair and every browser must subscribe again. Time zones stored in `*_time_zone` fields must be IANA names (`Europe/Rome`, not `Rome`); a change of `main.time_zone` is seen within a minute without a restart. The WebSocket accepts only the backend's own origin unless `ACTION_CABLE_ALLOWED_ORIGINS` lists the frontends' origins ([AUTHENTICATION.md §9](AUTHENTICATION.md#9-environment-variables)).
 
 ### CI/CD
 
-> **The app's part below describes the CI of apps created before the Workspace**, from this repository's samples. A new app's CI runs every job of the ATOM CI line, all blocking ([Full CI](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/rules/full-ci.md)); its image, deploy and promotion jobs are added when its deployment is set up ([Releasing a host app](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/releasing/host-app-release.md)).
+Every host app and ATOM runs the jobs of the shared **ATOM CI line**, `atom-ci/v3`, all enabled and blocking from the first commit ([Full CI](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/rules/full-ci.md)). The generators write the CI file for the forge you choose; the jobs, tools and service versions come from the line by reference, so a change to them is made on the line, never in a repository. The line's [`README.md`](https://github.com/gabrieletassoni/thecore/blob/atom-ci/v3/README.md) is their reference.
 
-**The app** (`.gitlab-ci.yml` and `.github/workflows/ci.yml`, from the samples): `build`, `test`, `lint` and the deploy jobs run only on a branch push that changes the `version` file, never for a tag and never in the nightly schedule. `build` runs `app-compile.sh` (above) and pushes the image to the registry; `test` runs against a throwaway Postgres service; `lint` runs RuboCop. On GitLab, `to-dev` deploys every `TARGETENV=dev` target and `to-prod` (manual) deploys production; on GitHub, `to-dev` runs on the push and `to-prod` on manual dispatch. Security scanning (brakeman, bundler-audit, and on GitLab SAST, Secret Detection and `security-summary`) runs on every push and never blocks a deploy; `bundler-audit` also runs nightly and fails then. See the app's `CLAUDE.md`, "Security scanning".
+**A host app** has `.github/workflows/ci.yml` on GitHub, or `.gitlab-ci.yml` on GitLab:
 
-**Each ATOM** on the ATOM test standard has only thin callers of the ATOM CI line `atom-ci/v3`: lint, Dummy app tests, gem SBOM, security and licence gate at push/PR, release and nightly, publishing only when every job is green ([§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line)). An ATOM not yet on the line publishes its gem when its version changes on `release/3`: `.github/workflows/gempush.yml` on GitHub (to RubyGems.org), `build_gem` in `.gitlab-ci.yml` on GitLab (to `GITLAB_GEM_REPO_TARGET`, or RubyGems.org when unset). See [§4.2.2](#422-publishing-an-atom-and-changing-it-later).
+| Check | GitHub job | GitLab job | What it does |
+|---|---|---|---|
+| Tests | `test` | `atom-ci-host-test` | `bin/rails db:prepare` and `bin/rails test` on PostgreSQL, with line and branch coverage against `.coverage-floor.yml`. The floor may be raised, never lowered |
+| Style | `lint` | `lint` | rubocop, on the line's cops |
+| Security | `security` | `atom-ci-security` | brakeman and bundler-audit |
+| Practices | `practices` | `atom-ci-practices` | no reloadable class extended in `after_initialize` |
+| Pins | `pins` | `atom-ci-pins` | every ATOM in the `Gemfile` as `~> MAJOR.MINOR` |
+| Inventory | `sbom` | `sbom` | the SBOM of the committed `Gemfile.lock` |
+| Licences | `licences` | `licences` | the licence gate on that SBOM |
+| Secrets | the repository's secret scanning with push protection | `secret_detection` | no secret in the pushed commits |
+
+It runs at every push, and every night on the same code against that day's advisories; on GitHub also on pull requests to `release/3`. On GitLab the nightly is a pipeline schedule of the project. bundler-audit is the one check whose findings only report at a push, because a new advisory is not the fault of the change being pushed: they block the nightly and every push to `release/3`. The static analysis of the forge (CodeQL on GitHub, SAST on GitLab) only reports.
+
+It builds no image and deploys nothing: those jobs come with the app's deployment (above).
+
+**An ATOM** has only a thin caller of the line, `.github/workflows/gempush.yml` or `.gitlab-ci.yml`, which runs the same checks on its Dummy app, and publishes the gem when a new version reaches `release/3` and every job is green ([§4.2.3](#423-the-atom-test-standard-joining-the-atom-ci-line)).
 
 ---
 
@@ -1265,11 +1231,11 @@ LANG=it_IT.UTF-8
 
 ### Terminal equivalents (Model / Migration / Root Action / Member Action / Collection Action / ATOM)
 
-`rails generate model`/`rails generate migration`/`rails generate thecore:root_action`/`rails generate thecore:member_action`/`rails generate thecore:collection_action` are the underlying mechanism for all "Add a ..." rows above (see [§3.3](#33-add-models-to-the-main-application), [§4.3](#43-add-a-database-migration), [§4.4](#44-add-a-model-to-an-atom)) — the VS Code commands are convenience wrappers around them, not separate implementations. This includes Root/Member Action as of `thecore_generators` 3.5.0/3.6.0: `addRootAction.js`/`addMemberAction.js` shell out to the same generators a terminal invocation would use, and "Add a Collection Action" (`addCollectionAction.js`, in the first extension release after 3.10.0) does the same with `thecore:collection_action`. `thecore-workspace add-app --new` and `add-atom --new` are the terminal equivalents of "Create an App" and "Create an ATOM"; every `thecore-workspace` command is explained by `thecore-workspace help`. The `thecore:atom` generator behind the second one (`thecore-atom` from a terminal) stands apart from the flags table below: it takes no `--atom=NAME` and has its own separate set of flags, listed in [§4.2.1](#421-the-thecoreatom-generator-terminal-alternative) itself rather than repeated here.
+`rails generate model`/`rails generate migration`/`rails generate thecore:root_action`/`rails generate thecore:member_action`/`rails generate thecore:collection_action` are the underlying mechanism for all "Add a ..." rows above (see [§3.3](#33-add-models-to-the-main-application), [§4.3](#43-add-a-database-migration), [§4.4](#44-add-a-model-to-an-atom)) — the VS Code commands run them, and are not separate implementations. `thecore-workspace add-app --new` and `add-atom --new` are the terminal equivalents of "Create an App" and "Create an ATOM"; every `thecore-workspace` command is explained by `thecore-workspace help`. The `thecore:atom` generator behind the second one (`thecore-atom` from a terminal) stands apart from the flags table below: it takes no `--atom=NAME` and has its own separate set of flags, listed in [§4.2.1](#421-the-thecoreatom-generator-terminal-alternative) itself rather than repeated here.
 
 | Flag | Applies to | Effect |
 |---|---|---|
-| `--atom=NAME` | model, migration, root_action, member_action, collection_action | Targets the Workspace's `atoms/NAME/` explicitly, regardless of the invoking `cwd` |
+| `--atom=NAME` | model, migration, root_action, member_action, collection_action | Writes into the Workspace's `atoms/NAME/` (or `worktrees/NAME/`) instead of the app |
 | `--with-api-concern` | model | Also scaffolds `Api::ModelName` and includes it in the model |
 | `--with-admin-concern` | model | Also scaffolds `RailsAdmin::ModelName` and includes it in the model |
 | `--non-interactive` | model, migration | Skips the inverse-association cardinality prompt ([§4.4.1](#441-inverse-association-wiring-any-context)), defaulting to `has_many` |
@@ -1280,7 +1246,7 @@ LANG=it_IT.UTF-8
 
 Every `thecore` generator exits `1` when it refuses to run (invalid name, unknown or invalid `--atom`, which takes only a plain ATOM name, an ATOM without `thecore_ui_rails_admin` for an action, a failed `thecore:atom` guard), after printing why.
 
-`rails thecore:check_practices` (a rake task, not a generator — flags go after a literal `--`, e.g. `rails thecore:check_practices -- --json --atom=NAME`) audits an ATOM or the main app for Scaffold Files/Models/Reloadable classes/Actions conventions (a class extended in `after_initialize` is an error, ADR 0020; `after_initialize.rb`/`assets.rb` only where there are actions; a companion missing its starter-template marker and a locale file that isn't plain YAML are warnings) and exits `1` only when an error remains (warnings alone exit `0`). It can auto-apply fixable violations with `--fix`, including collection actions' own companion files — the last action kind stuck at "not fixable" (no generator to delegate to) until `thecore_generators` 3.9.0 shipped `thecore:collection_action`. The "Thecore 3: Check Practices" VS Code command (right-click on any ATOM or app folder) shells out to it with `--json` and renders the result as VS Code diagnostics, offering a QuickPick to re-run with `--fix` when any violation is fixable.
+`rails thecore:check_practices` (a rake task, not a generator — flags go after a literal `--`, e.g. `rails thecore:check_practices -- --json --atom=NAME`) audits an ATOM or the main app for Scaffold Files/Models/Reloadable classes/Actions conventions (a class extended in `after_initialize` is an error, ADR 0020; `after_initialize.rb`/`assets.rb` only where there are actions; a companion missing its starter-template marker and a locale file that isn't plain YAML are warnings) and exits `1` only when an error remains (warnings alone exit `0`). It can auto-apply fixable violations with `--fix`. The "Thecore 3: Check Practices" VS Code command (right-click on any ATOM or app folder) shells out to it with `--json` and renders the result as VS Code diagnostics, offering a QuickPick to re-run with `--fix` when any violation is fixable.
 
 ### Input validation rules
 
