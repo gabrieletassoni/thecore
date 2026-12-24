@@ -51,10 +51,11 @@ Docker, git, and VS Code with its Dev Containers extension: see [Prerequisites](
 
 You develop Thecore apps in a **Workspace**, one folder and one devcontainer for all your apps and ATOMs. [Create the first one](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/first-workspace.md), or [clone your team's](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/clone-a-workspace.md), then [open it](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/start/open-a-workspace.md). Its container has Ruby, Rails, PostgreSQL, Node, `thecore-workspace` and the Thecore VS Code extension.
 
-> **This walkthrough was written before the Workspace.** The code you write in it, models, actions, API and configuration, is the same. Two things differ:
+> **This walkthrough was written before the Workspace.** The code you write in it, models, actions, API and configuration, is the same. Three things differ:
 >
 > - **Paths:** `vendor/submodules/<atom>` is now `atoms/<atom>`, and the app is `apps/fleet_app`.
 > - **Steps 2 and 3** (creating the app and the ATOM): each says what to run now. Their details and terminal alternatives describe the generators before `thecore_generators` 3.24.0; the current ones are in [GUIDE.md §3.2](GUIDE.md#32-create-the-main-application) and [§4.2](GUIDE.md#42-create-an-atom).
+> - **Step 12** (publishing the ATOM): `add-atom --new` already created its repository and added it to the Workspace. Follow [Releasing a gem](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/releasing/gem-release.md) instead, then [add the published gem to the app](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/add-existing.md#an-atom).
 
 ---
 
@@ -258,7 +259,14 @@ in `docs/adr/`. Full reference: [GUIDE.md §3.2.1](GUIDE.md#321-the-app-applicat
 
 The main application is intentionally thin. Feature domains live in ATOMs. Create one for vehicle management.
 
-> **Now:** run `thecore-workspace add-atom --new vehicle_registry --summary "Manages the vehicle fleet and assignments"` in a terminal of the Workspace, or **Thecore 3: Create an ATOM** in VS Code, which runs it. Add the ATOMs it builds on to its gemspec ([GUIDE.md §4.2](GUIDE.md#42-create-an-atom)), then `thecore-workspace link vehicle_registry --app fleet_app` makes the app use it. The rest of this step is how it worked before the Workspace.
+> **Now:** run this in a terminal of the Workspace, or **Thecore 3: Create an ATOM** in VS Code, which runs it for a private ATOM:
+>
+> ```bash
+> thecore-workspace add-atom --new vehicle_registry --summary "Manages the vehicle fleet and assignments"             # private
+> thecore-workspace add-atom --new vehicle_registry --summary "Manages the vehicle fleet and assignments" --public    # public, on rubygems.org
+> ```
+>
+> A private ATOM is published to your own gem server, so it needs that server's `URL:` line in the Gem servers section of your `WORKSPACE.md`; without it the command refuses ([Create an ATOM](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/creating/new-atom.md#1-before-you-start)). Then add the ATOMs it builds on to its gemspec ([GUIDE.md §4.2](GUIDE.md#42-create-an-atom)), then `thecore-workspace link vehicle_registry --app fleet_app` makes the app use it. The rest of this step is how it worked before the Workspace.
 
 Fill in the fields as they appear:
 
@@ -897,6 +905,8 @@ Each step is independent. You can add a root action without touching the model. 
 ---
 
 ## Step 12 — Publish the ATOM and use the published gem
+
+> **Now:** follow [Releasing a gem](https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/releasing/gem-release.md) in the Workspace guide. The rest of this step is how it worked before the Workspace.
 
 Until it is published, `fleet_app` uses `vehicle_registry` from its folder (`path:` in the
 `Gemfile`). To share it, publish it as a gem and let the app use the published version, like every
