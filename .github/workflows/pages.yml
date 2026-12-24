@@ -1,9 +1,11 @@
 name: Deploy GitHub Pages
 
-# The link check of docs/ (bin/check-docs-links, thecore#57) runs on pull requests and before every
-# deploy, and blocks both. It covers the links to the Workspace guide, on thecore_devcontainer's
-# release/3; a pull request whose branch also exists in thecore_devcontainer (one change across both
-# repos) reads the guide there. Only main/master deploys, and always checks release/3 first.
+# The link check of docs/ (bin/check-docs-links, thecore#57) runs on pull requests, which it fails, and
+# before every deploy, which it stops. master has no branch protection, so a red pull request can still
+# be merged: the site then stays as it was. The check covers the links to the Workspace guide, on
+# thecore_devcontainer's release/3; a pull request of this repository whose branch also exists in
+# thecore_devcontainer (one change across both repos) reads the guide there. Only main/master deploys,
+# and always checks release/3 first.
 on:
   push:
     branches:
@@ -18,6 +20,16 @@ on:
 
 permissions:
   contents: read
+
+# The runs that may deploy share one group, so a newer one cancels an older one whatever job it is at
+# and an older commit never replaces a newer one on the site. Every other run (pull requests, manual
+# checks) has its branch's own group and never cancels a deploy.
+concurrency:
+  group: >-
+    ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    && (inputs.guide_ref || 'release/3') == 'release/3'
+    && 'pages' || format('pages-check-{0}', github.ref) }}
+  cancel-in-progress: true
 
 jobs:
   links:
@@ -35,7 +47,8 @@ jobs:
       - name: Check the links of docs/
         env:
           GUIDE_REF: ${{ inputs.guide_ref || 'release/3' }}
-          PR_BRANCH: ${{ github.head_ref }}
+          # Only this repository's own branches: a fork's branch can have any name
+          PR_BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
         run: |
           if [ -n "$PR_BRANCH" ] && git ls-remote --exit-code https://github.com/gabrieletassoni/thecore_devcontainer "refs/heads/$PR_BRANCH" > /dev/null; then
             GUIDE_REF=$PR_BRANCH
@@ -53,10 +66,6 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    # Only one deployment at a time; cancel in-progress runs on the same branch
-    concurrency:
-      group: pages
-      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
