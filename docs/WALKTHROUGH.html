@@ -31,7 +31,7 @@
       --radius-sm: 8px;
       --shadow:    0 1px 3px rgba(0,0,0,0.4), 0 8px 32px rgba(0,0,0,0.3);
     }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; scroll-padding-top: 80px; }
     body {
       font-family: var(--sans);
       background: var(--bg);
@@ -287,6 +287,15 @@
     .then(r => r.text())
     .then(md => {
       document.getElementById('content').innerHTML = marked.parse(md);
+
+      // marked gives headings no id: the anchors GitHub gives them (bin/check-docs-links checks the links to them)
+      const seen = {};
+      document.querySelectorAll('.prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6').forEach(h => {
+        const slug = h.textContent.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').replace(/ /g, '-');
+        const n = seen[slug] = (seen[slug] ?? -1) + 1;
+        h.id = n ? `${slug}-${n}` : slug;
+      });
+      if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
     })
     .catch(() => {
       document.getElementById('content').innerHTML =
