@@ -5,14 +5,14 @@
 # Called by an ATOM's thin caller at every CI moment:
 #   - push / pull request: lint + test + sbom + security (brakeman blocks, bundler-audit reports)
 #     + practices (ADR 0020) + pins (thecore#54) + licences;
-#   - release (push to release/3): lint + test + sbom + security + licences, then publish only if every job is green, with
-#     the SBOM, the JUnit report and the Security reports (brakeman, bundler-audit, licences;
-#     thecore#53) attached to the GitHub release, created as a draft before the gem is pushed and
-#     published after it;
+#   - release (push to release/3): the same jobs, security with bundler-audit blocking too, then
+#     publish only if every job is green, with the SBOM, the JUnit report and the Security reports
+#     (brakeman, bundler-audit, licences; thecore#53) attached to the GitHub release, created as a
+#     draft before the gem is pushed and published after it;
 #   - nightly (schedule, dependencies resolved fresh, ATOMs commit no Gemfile.lock): lint + test + sbom +
-#     security (brakeman with EOL checks, bundler-audit, expired ignore entries all block) + licences
-#     (blocking only with `licence-gate: blocking`); the full set of Security reports (brakeman,
-#     bundler-audit, licences) is kept as the `security-reports` artifact.
+#     security (brakeman with EOL checks, bundler-audit, expired ignore entries all block) + practices
+#     + pins + licences (blocking only with `licence-gate: blocking`); the full set of Security
+#     reports (brakeman, bundler-audit, licences) is kept as the `security-reports` artifact.
 #
 # Caller interface: only grows within the line (new inputs default to the old behaviour).
 name: ATOM CI line (atom-ci/v3)

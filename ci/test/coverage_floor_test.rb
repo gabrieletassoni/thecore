@@ -112,6 +112,8 @@ class CoverageFloorTest < Minitest::Test
 
     assert_equal 1, code, out
     assert_includes out, "No branch floor in"
+    assert_includes out, "\nbranch: 60.0\n"
+    refute_includes out, "\nline: "
   end
 
   def test_a_floor_lowered_from_the_base_fails_naming_the_metric
