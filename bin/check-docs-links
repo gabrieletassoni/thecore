@@ -3,12 +3,14 @@
 
 # The link check of docs/ (thecore#57), blocking in .github/workflows/pages.yml. It fails when, in a
 # Markdown or HTML page under docs/:
-# - a relative link or image names a file that doesn't exist, or a #anchor its page doesn't have. An
-#   HTML page that renders Markdown (`fetch('X.md')`) has the anchors of that file's headings too;
+# - a relative link or image names a file that doesn't exist, or a #anchor its page doesn't have, or
+#   leaves docs/, the only folder the site publishes (link such a file by its GitHub URL). An HTML
+#   page that renders Markdown (`fetch('X.md')`) has the anchors of that file's headings too;
 # - a link to the Workspace guide (github.com/gabrieletassoni/thecore_devcontainer, workspace-guide/)
 #   isn't on release/3, or its page or #anchor doesn't exist there. The guide is really fetched.
 # Other external links are not checked: another site being down must not block the docs.
-# Links inside code spans and fenced blocks are text, not checked. Tests: test/docs-links.sh.
+# Links inside code spans, fenced blocks and HTML comments are not links, so not checked.
+# Tests: test/docs-links.sh.
 #
 # Usage: bin/check-docs-links [--guide-ref REF] [--guide-repo URL] [--root DIR]
 #   --guide-ref   read the guide at this branch instead of release/3, to try links to guide pages
@@ -25,7 +27,7 @@ require 'uri'
 
 GUIDE_REF = 'release/3'
 GUIDE_FOLDER = 'workspace-guide'
-GUIDE_LINK = %r{\Ahttps?://github\.com/gabrieletassoni/thecore_devcontainer/(?:blob|tree|raw)/(.+)\z}
+GUIDE_LINK = %r{\A(?i:https?://(?:www\.)?github\.com/gabrieletassoni/thecore_devcontainer)/(?:blob|tree|raw)/(.+)\z}
 GUIDE_TARGET = %r{\A#{GUIDE_REF}/(#{GUIDE_FOLDER}(?:/[^#?]*)?)(?:\?[^#]*)?(?:#(.*))?\z}
 
 ref = GUIDE_REF
@@ -44,66 +46,142 @@ rescue OptionParser::ParseError => e
   exit 2
 end
 
-# The lines of a Markdown text with fenced blocks blanked; code spans are blanked too, or, with
-# keep_code, only lose their backticks (a heading's anchor keeps their text).
-def prose_lines(text, keep_code: false)
-  fence = nil
-  text.lines.map do |line|
-    if (m = line.match(/\A\s*(?:>\s*)*(`{3,}|~{3,})/))
-      if fence.nil? then fence = m[1]
-      elsif m[1].start_with?(fence) then fence = nil
-      end
-      next ''
-    end
-    next '' if fence
+# The same text with nothing but its line breaks: what is blanked keeps the line numbers.
+def blank(text) = text.gsub(/[^\n]/, ' ')
 
-    line.gsub(/(`+)(.+?)\1/) { keep_code ? Regexp.last_match(2) : '' }
+# A Markdown text without fenced blocks and block HTML comments, by CommonMark's rules: a fence closes
+# on a line of its own with the same character, at least as long, and a backtick fence has no backtick
+# after it; a fence or comment in a list item or a quote also ends with them.
+def without_blocks(text)
+  block = nil # { close: Regexp, indent: Integer, quote: Boolean }
+  item = 0    # where the text of the current list item starts
+  text.lines.map do |line|
+    quote = line.match?(/\A\s*>/)
+    body = line.sub(/\A(?: {0,3}> ?)+/, '')
+    indent = body[/\A */].size
+    if block && !body.strip.empty? && (indent < block[:indent] || (block[:quote] && !quote)) then block = nil end
+    if block
+      block = nil if body.match?(block[:close])
+      next blank(line)
+    end
+
+    item = 0 if indent.zero? && !body.strip.empty?
+    while (m = body.match(/\A( *(?:[-*+]|\d{1,9}[.)]) {1,4})(?=\S)/)) && m[1][/\A */].size <= item + 3
+      item = m[1].size
+      body = (' ' * item) + body[item..]
+    end
+    start = body[/\A */].size
+    next line if start > item + 3
+
+    if (m = body.match(/\A *(`{3,})[^`]*$|\A *(~{3,})/))
+      fence = m[1] || m[2]
+      block = { close: /\A *#{Regexp.escape(fence)}#{Regexp.escape(fence[0])}*\s*\z/, indent: item, quote: quote }
+      blank(line)
+    elsif body.match?(/\A *<!--/)
+      block = { close: /-->/, indent: 0, quote: quote } unless body.include?('-->')
+      block ? blank(line) : line
+    else
+      line
+    end
+  end.join
+end
+
+CODE_SPAN = /(?<!`)(`+)(?!`)((?:(?!\n[ >]*\n).)+?)(?<!`)\1(?!`)/m
+COMMENT = /<!--.*?-->/m
+
+# What a reader sees as text: no blocks, comments or code spans.
+def prose(text)
+  without_blocks(text).gsub(CODE_SPAN) { |s| blank(s) }.gsub(COMMENT) { |s| blank(s) }
+end
+
+# The text of every heading, `# like this` or underlined; code spans keep their text.
+def headings(text)
+  paragraph = []
+  without_blocks(text).gsub(CODE_SPAN) { Regexp.last_match(2) }.gsub(COMMENT) { |s| blank(s) }.lines.filter_map do |line|
+    title =
+      if (m = line.match(/\A {0,3}\#{1,6}(?:\s+(.*?))??(?:\s+#+)?\s*\z/)) then m[1].to_s
+      elsif line.match?(/\A {0,3}(?:=+|-+)\s*\z/) && paragraph.any? then paragraph.join(' ')
+      end
+    if title || line.strip.empty? || line.match?(/\A {0,3}(?:>|\||[-*+]\s|\d+[.)]\s|(?:[-*_]\s*){3,}$)/) then paragraph = []
+    else paragraph << line.strip
+    end
+    title
   end
 end
 
 # GitHub's heading anchors: lower case, punctuation dropped, spaces to dashes, -N for repeats.
 def heading_anchors(text)
   seen = Hash.new(0)
-  prose_lines(text, keep_code: true).filter_map do |line|
-    m = line.match(/\A {0,3}\#{1,6}\s+(.*?)\s*#*\s*\z/) or next
-    slug = m[1].gsub(/!?\[([^\]]*)\]\([^)]*\)/, '\1').downcase.gsub(/[^\p{L}\p{N}\p{M}\s_-]/, '').tr(' ', '-')
+  headings(text).map do |title|
+    slug = title.gsub(/!?\[([^\]]*)\]\([^)]*\)/, '\1').downcase.gsub(/[^\p{L}\p{N}\p{M}\s_-]/, '').tr(' ', '-')
     n = seen[slug]
     seen[slug] += 1
     n.zero? ? slug : "#{slug}-#{n}"
   end
 end
 
-# An HTML page's text without comments and scripts, its lines kept.
+# An HTML page's text without comments, scripts and styles, its lines kept.
 def static_html(text)
-  text.gsub(/<!--.*?-->|<(script|style)\b[^>]*>.*?<\/\1>/m) { |s| "\n" * s.count("\n") }
+  text.gsub(/<!--.*?-->|<(script|style)\b[^>]*>.*?<\/\1>/m) { |s| blank(s) }
 end
 
+# [value, position] of these attributes, in the tags only.
 def attributes(html, names)
-  html.scan(/\s(?:#{names})\s*=\s*(?:"([^"]*)"|'([^']*)')/i).map { |a, b| CGI.unescapeHTML(a || b) }
+  found = []
+  html.scan(/<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/i) do |tag|
+    start = Regexp.last_match.begin(0)
+    tag.scan(/(?<![\w-])(?:#{names})\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i) do |values|
+      found << [CGI.unescapeHTML(values.compact.first), start + Regexp.last_match.begin(0)]
+    end
+  end
+  found
 end
 
 def anchors(file)
   text = File.read(file, encoding: 'UTF-8')
-  return heading_anchors(text) + attributes(prose_lines(text).join, 'id|name') if file.end_with?('.md')
+  return heading_anchors(text) + attributes(prose(text), 'id|name').map(&:first) if file.end_with?('.md')
 
   rendered = text.scan(/fetch\(\s*['"]([^'"]+\.md)['"]\s*\)/).flatten.map { |md| File.expand_path(md, File.dirname(file)) }
-  attributes(static_html(text), 'id|name') + rendered.select { |md| File.file?(md) }.flat_map { |md| anchors(md) }
+  attributes(static_html(text), 'id|name').map(&:first) + rendered.select { |md| File.file?(md) }.flat_map { |md| anchors(md) }
+end
+
+# A link's target, up to its closing parenthesis: <in angle brackets, with spaces> or with balanced
+# parentheses; then maybe a title. The target may be on the next line.
+INLINE_TARGET = /\]\(\s*(?:<(?<angle>[^<>\n]*)>|(?<plain>(?:[^\s()<]|\((?:[^\s()]|\([^\s()]*\))*\))(?:[^\s()]|\((?:[^\s()]|\([^\s()]*\))*\))*))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/
+DEFINITION = /^ {0,3}\[[^\]^][^\]]*\]:[ \t]*\n?[ \t]*(?:<(?<angle>[^<>\n]*)>|(?<plain>[^\s<]\S*))/
+BARE_URL = %r{https?://[^\s<>"\[\]]+}i
+
+# [target, position] of every Markdown link, image, reference definition and bare URL.
+def markdown_links(text)
+  found = []
+  [INLINE_TARGET, DEFINITION].each do |form|
+    text = text.gsub(form) do |s|
+      m = Regexp.last_match
+      name = m[:angle] ? :angle : :plain
+      found << [m[name], m.begin(name)]
+      # Only the target goes: the text around it may hold another link (an image in a link).
+      s.dup.tap { |rest| rest[m.begin(name) - m.begin(0), m[name].size] = ' ' * m[name].size }
+    end
+  end
+  text.scan(BARE_URL) do |url|
+    position = Regexp.last_match.begin(0)
+    nil while url.sub!(/[.,;:!?'*_~]+\z/, '') || (url.count(')') > url.count('(') && url.sub!(/\)[^)]*\z/, ''))
+    found << [url, position]
+  end
+  found
 end
 
 # [target, line number] of every link and image of a page.
 def links(file)
   text = File.read(file, encoding: 'UTF-8')
   markdown = file.end_with?('.md')
-  lines = markdown ? prose_lines(text) : static_html(text).lines
-  lines.each_with_index.flat_map do |line, i|
-    targets = attributes(line, 'href|src')
-    if markdown
-      targets += line.scan(/\]\(\s*<?([^)\s>]*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/).flatten
-      targets += line.scan(/\A {0,3}\[[^\]^][^\]]*\]:\s*<?([^\s>]+)>?/).flatten
-      targets += line.scan(%r{https?://[^\s)>\]"']+}).map { |u| u.sub(/[.,;:!?]+\z/, '') }
-    end
-    targets.uniq.map { |t| [t, i + 1] }
+  text = markdown ? prose(text) : static_html(text)
+  found = attributes(text, 'href|src')
+  if markdown
+    # An attribute's URL is not a bare one too.
+    found += markdown_links(text.gsub(/<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/i) { |tag| tag.match?(/[\s"'](?:href|src)\s*=/i) ? blank(tag) : tag })
   end
+  found.sort_by(&:last).map { |target, position| [target, text[0...position].count("\n") + 1] }.uniq
 end
 
 def anchor_problem(file, anchor)
@@ -121,6 +199,9 @@ def guide_problem(guide, ref, rest)
   # Any other page of that repository is not the guide: not this check's business.
   return ("is not on #{GUIDE_REF}" if rest.match?(%r{(?:\A|/)#{GUIDE_FOLDER}(?:[/#?]|\z)})) unless path
 
+  path = URI::DEFAULT_PARSER.unescape(path)
+  return "leaves #{GUIDE_FOLDER}/" if path.split('/').include?('..')
+
   file = File.join(guide, path)
   return "does not exist in the Workspace guide at #{ref}" unless File.exist?(file)
 
@@ -131,7 +212,8 @@ def relative_problem(root, page, target)
   path, anchor = target.split('#', 2)
   path = path.to_s.sub(/\?.*\z/, '')
   file = path.empty? ? page : File.expand_path(URI::DEFAULT_PARSER.unescape(path), File.dirname(page))
-  return 'leaves the repository' unless file == root || file.start_with?("#{root}/")
+  docs = File.join(root, 'docs')
+  return 'leaves docs/, the only folder the site publishes' unless file == docs || file.start_with?("#{docs}/")
   return 'does not exist' unless File.exist?(file)
 
   anchor_problem(file, anchor)
