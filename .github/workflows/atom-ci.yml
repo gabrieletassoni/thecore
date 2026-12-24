@@ -31,6 +31,14 @@ on:
         type: string
         required: false
         default: report-only
+      rubygems-owner:
+        description: >-
+          The ID of the RubyGems.org account that will own a gem never published (shown on its
+          Pending Trusted Publishers page). Needed only for the first release of a gem through a
+          pending trusted publisher; harmless afterwards. Empty: none sent.
+        type: string
+        required: false
+        default: ""
     secrets:
       RUBYGEMS_AUTH_TOKEN:
         description: >-
@@ -438,13 +446,15 @@ jobs:
         id: credential
         if: env.version_exists == 'false' && env.publish_with == 'trusted'
         uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+        with:
+          owner: ${{ inputs.rubygems-owner }} # empty: not sent
 
       - name: Say what to register on RubyGems
         if: failure() && steps.credential.outcome == 'failure'
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          echo "::error title=No trusted publisher for $gem_name on RubyGems::RubyGems gave no credential to this workflow. Register a GitHub Actions trusted publisher on https://rubygems.org/gems/$gem_name/trusted_publishers (a gem never published: a pending one, https://rubygems.org/profile/oidc/pending_trusted_publishers, gem name $gem_name) with repository $REPOSITORY, workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment. Then re-run this workflow: nothing was pushed or tagged."
+          echo "::error title=No trusted publisher for $gem_name on RubyGems::RubyGems gave no credential to this workflow. Register a GitHub Actions trusted publisher on https://rubygems.org/gems/$gem_name/trusted_publishers (a gem never published: a pending one, https://rubygems.org/profile/oidc/pending_trusted_publishers, gem name $gem_name) with repository $REPOSITORY, workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment; for a gem never published, also pass that account's ID (shown on the Pending Trusted Publishers page) as rubygems-owner in the caller's with:. Then re-run this workflow: nothing was pushed or tagged."
 
       - name: Publish the gem
         if: env.version_exists == 'false' && env.publish_with != 'none'

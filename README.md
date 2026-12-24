@@ -52,9 +52,10 @@ jobs:
     uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3
     with:
       publish-target: rubygems
-    secrets:
-      RUBYGEMS_AUTH_TOKEN: ${{ secrets.RUBYGEMS_AUTH_TOKEN }}
 ```
+
+A caller publishing to RubyGems passes no secret (trusted publishing, below). One publishing to
+another gem server passes that server's key, `secrets: RUBYGEMS_AUTH_TOKEN: ${{ secrets.<its key> }}`.
 
 A caller grants `id-token: write` (to the workflow, or to the `atom-ci` job if it sets the job's own
 `permissions:`): GitHub refuses the whole run of a caller that grants a reusable workflow less than
@@ -74,6 +75,11 @@ one of its jobs asks for. Only the `publish` job asks for it.
   | Workflow repository | `gabrieletassoni/thecore` |
   | Workflow file | `atom-ci.yml` |
   | Environment | none |
+
+  The first release of a gem never published, through a pending trusted publisher, also needs the
+  caller to name the RubyGems.org account that will own the gem: `with: rubygems-owner: "<ID>"`,
+  the account ID shown on its Pending Trusted Publishers page (RubyGems refuses the push without
+  it). Afterwards the input changes nothing and may stay.
 
   An unregistered gem stops at that step, and the next one, `Say what to register on RubyGems`,
   writes these values for that gem as an error annotation; nothing is pushed and no tag is made, so

@@ -125,7 +125,8 @@ class PublishJobTest < Minitest::Test
     credential = step("Get a RubyGems credential")
     assert_equal CREDENTIAL_ACTION, credential["uses"]
     assert_equal "env.version_exists == 'false' && env.publish_with == 'trusted'", credential["if"]
-    assert_nil credential["with"], "default inputs: trusted publishing on https://rubygems.org"
+    assert_equal({ "owner" => "${{ inputs.rubygems-owner }}" }, credential["with"],
+                 "otherwise default inputs: trusted publishing on https://rubygems.org")
     names = steps.map { |s| s["name"] }
     assert_operator names.index("Choose how to publish"), :<, names.index("Get a RubyGems credential")
     assert_operator names.index("Get a RubyGems credential"), :<, names.index("Publish the gem")
@@ -140,6 +141,23 @@ class PublishJobTest < Minitest::Test
     ["https://rubygems.org/gems/demo_atom/trusted_publishers", "repository someone/demo_atom",
      "workflow repository gabrieletassoni/thecore", "workflow file atom-ci.yml", "no environment",
      "nothing was pushed or tagged"].each { |value| assert_includes out, value }
+  end
+
+  # A gem never published is created through a pending trusted publisher only when the workflow names
+  # the RubyGems.org account that will own it (rubygems.org Pusher#missing_pending_owner?): the action's
+  # `owner` input, sent only when it is not empty (configure-rubygems-credentials v2.2.0).
+  def test_the_caller_may_name_the_account_that_owns_a_new_gem
+    input = workflow.dig("on", "workflow_call", "inputs", "rubygems-owner") ||
+            workflow.dig(true, "workflow_call", "inputs", "rubygems-owner")
+    refute_nil input, "expected an optional rubygems-owner input"
+    assert_equal({ "type" => "string", "required" => false, "default" => "" }, input.slice("type", "required", "default"))
+    assert_match(/pending trusted publisher/, input["description"])
+  end
+
+  def test_a_refused_credential_tells_a_new_gem_to_name_its_owner
+    _env, out, = run_step("Say what to register on RubyGems",
+                          { "gem_name" => "demo_atom", "REPOSITORY" => "someone/demo_atom" })
+    assert_includes out, "rubygems-owner"
   end
 
   def test_a_refused_credential_leaves_no_version_tag
