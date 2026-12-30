@@ -13,7 +13,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
 | `ci/lib/suite.sh` | What the two test jobs (`ci/bin/test`, `ci/bin/host-test`) share: the environment, SimpleCov on top of the Gemfile, the coverage report |
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
-| `ci/bin/github-release` | GitHub release evidence (ADR 0016): `draft` before the gem push (SBOM, `.sha256`, JUnit report, Security reports), `publish` after it |
+| `ci/bin/github-release` | GitHub release evidence (ADR 0016): `draft` before the gem push (SBOM, `.sha256`, JUnit report, Security reports), `publish` after it, `finish` for a draft left behind a pushed tag |
 | `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256`, JUnit report and Security reports into the Generic package registry, and the GitLab Release linking them |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
@@ -82,8 +82,11 @@ one of its jobs asks for. Only the `publish` job asks for it.
   it). Afterwards the input changes nothing and may stay.
 
   An unregistered gem stops at that step, and the next one, `Say what to register on RubyGems`,
-  writes these values for that gem as an error annotation; nothing is pushed and no tag is made, so
-  re-running the workflow after the registration retries the release.
+  writes these values for that gem as an error annotation. A new gem whose caller names no owner
+  gets the credential and stops at `Publish the gem`; `Say how a new gem names its owner` then says
+  what to add. Either way nothing is pushed and no tag is made. After a registration alone, re-run
+  the workflow. After a change to the caller (`rubygems-owner`), push it to `release/3`: that push
+  starts the release, while a re-run would use the caller as it was.
 - Any other gem server: `gem push --host <publish-target>` with `RUBYGEMS_AUTH_TOKEN` as that
   server's key. RubyGems never uses this secret.
 
@@ -204,7 +207,9 @@ forever with the version:
   as `<gem>-<version>-<report>`. `ci/bin/github-release draft` creates the release as a draft with
   every asset before the gem is pushed, so a missing SBOM or a refused upload fails publish and no
   gem goes out; after the gem and the tag, `ci/bin/github-release publish` turns the draft into the
-  release. A re-run after a failure replaces the draft the failed run left.
+  release. A re-run after a failure before the tag replaces the draft the failed run left. A run on a
+  version already tagged only runs `ci/bin/github-release finish`: it publishes a draft of that
+  version made from the tagged commit, left by a run that failed after the tag, and nothing else.
 - GitLab (SPOT ATOMs): `ci/bin/gitlab-release store` in `atom-ci-publish` uploads them, before the
   gem is pushed, to the project's Generic package registry (never expires): package `sbom` (the
   SBOM and its `.sha256`), package `test-reports` (`<gem>-<version>-<report>.xml`) and package
