@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 # Tests the publish job of .github/workflows/atom-ci.yml: how it gets the gem server's credential
-# (thecore_devcontainer#106). With target RubyGems and no API key it proves its identity to RubyGems
-# (trusted publishing); with a key it pushes with the key; any other gem server is unchanged. The
-# step scripts are taken from the workflow and run as GitHub runs them (bash -eo pipefail) in an
-# ATOM's checkout, with `curl` and `gem` stand-ins on the PATH; the rest is what the workflow declares.
+# (thecore_devcontainer#101). To RubyGems it always proves its identity (trusted publishing) and
+# never uses an API key; to any other gem server it pushes with the key the caller passes. The step
+# scripts are taken from the workflow and run as GitHub runs them (bash -eo pipefail) in an ATOM's
+# checkout, with `curl` and `gem` stand-ins on the PATH; the rest is what the workflow declares.
 require "minitest/autorun"
 require "open3"
 require "tmpdir"
@@ -68,10 +68,10 @@ class PublishJobTest < Minitest::Test
     assert_equal({ "gem_name" => "demo_atom", "publish_with" => "trusted" }, env)
   end
 
-  def test_rubygems_with_a_key_publishes_with_the_key
+  def test_rubygems_ignores_a_key_a_caller_still_passes
     env, out, status = choose(target: "rubygems", key: "rubygems_0123")
     assert status.success?, out
-    assert_equal({ "gem_name" => "demo_atom", "publish_with" => "key" }, env)
+    assert_equal({ "gem_name" => "demo_atom", "publish_with" => "trusted" }, env)
   end
 
   def test_another_gem_server_publishes_as_before_and_asks_rubygems_nothing
@@ -92,27 +92,37 @@ class PublishJobTest < Minitest::Test
 
   # --- Pushing the gem ---
 
-  def push(publish_with:, target:, key:)
-    run_step("Publish the gem",
-             { "publish_with" => publish_with, "PUBLISH_TARGET" => target, "GEM_HOST_API_KEY" => key })
+  # server_key: the caller's RUBYGEMS_AUTH_TOKEN; credential: what the credential step exported.
+  def push(publish_with:, target:, server_key: "", credential: nil)
+    env = { "publish_with" => publish_with, "PUBLISH_TARGET" => target, "SERVER_KEY" => server_key,
+            "GEM_HOST_API_KEY" => credential }
+    run_step("Publish the gem", env)
   end
 
-  def test_rubygems_pushes_with_the_credential_it_is_given
-    _env, out, status = push(publish_with: "trusted", target: "rubygems", key: "rubygems_short_lived")
+  def test_rubygems_pushes_with_the_short_lived_credential_even_if_a_key_is_passed
+    _env, out, status = push(publish_with: "trusted", target: "rubygems", server_key: "rubygems_old",
+                             credential: "rubygems_short_lived")
     assert status.success?, out
-    assert_equal ["gem build ./demo_atom.gemspec key=rubygems_short_lived",
-                  "gem push ./demo_atom-3.1.0.gem key=rubygems_short_lived"], calls
+    assert_includes calls, "gem push ./demo_atom-3.1.0.gem key=rubygems_short_lived"
+    refute_includes calls.join("\n"), "rubygems_old"
   end
 
-  def test_another_gem_server_is_pushed_to_its_host
-    _env, out, status = push(publish_with: "server", target: "https://gems.example.com/", key: "server-key")
+  def test_another_gem_server_is_pushed_to_its_host_with_the_callers_key
+    _env, out, status = push(publish_with: "server", target: "https://gems.example.com/", server_key: "server-key")
     assert status.success?, out
     assert_includes calls, "gem push --host https://gems.example.com/ ./demo_atom-3.1.0.gem key=server-key"
   end
 
-  def test_the_key_wins_and_otherwise_the_trusted_credential_is_used
-    assert_equal "${{ secrets.RUBYGEMS_AUTH_TOKEN || env.GEM_HOST_API_KEY }}",
-                 step("Publish the gem").dig("env", "GEM_HOST_API_KEY")
+  # GitHub refuses the whole run of a caller that passes a secret the line does not declare, so the
+  # secret stays: other gem servers need it, and a stale caller to RubyGems still starts.
+  def test_the_callers_key_stays_an_optional_secret_and_reaches_only_the_push
+    secrets = (workflow["on"] || workflow[true]).dig("workflow_call", "secrets")
+    assert_equal ["RUBYGEMS_AUTH_TOKEN"], secrets.keys
+    assert_equal false, secrets.dig("RUBYGEMS_AUTH_TOKEN", "required")
+    using = steps.select { |s| s.to_s.include?("secrets.RUBYGEMS_AUTH_TOKEN") }
+    assert_equal ["Publish the gem"], using.map { |s| s["name"] }
+    assert_equal({ "SERVER_KEY" => "${{ secrets.RUBYGEMS_AUTH_TOKEN }}" }, step("Publish the gem")["env"],
+                 "GEM_HOST_API_KEY set here would hide the credential step's one")
   end
 
   def test_nothing_is_pushed_when_rubygems_already_has_the_version

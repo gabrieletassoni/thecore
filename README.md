@@ -63,7 +63,7 @@ one of its jobs asks for. Only the `publish` job asks for it.
 
 ### The publishing credential (GitHub)
 
-- `publish-target: rubygems` and no `RUBYGEMS_AUTH_TOKEN`: **trusted publishing**. The step
+- `publish-target: rubygems`: **trusted publishing**. The step
   `Get a RubyGems credential` (RubyGems' official `rubygems/configure-rubygems-credentials`,
   pinned by commit) proves the workflow's identity to RubyGems and gets a key that lasts minutes.
   The gem needs a GitHub Actions trusted publisher on rubygems.org (for a gem never published, a
@@ -84,9 +84,8 @@ one of its jobs asks for. Only the `publish` job asks for it.
   An unregistered gem stops at that step, and the next one, `Say what to register on RubyGems`,
   writes these values for that gem as an error annotation; nothing is pushed and no tag is made, so
   re-running the workflow after the registration retries the release.
-- `publish-target: rubygems` with `RUBYGEMS_AUTH_TOKEN`: the gem is pushed with that key.
 - Any other gem server: `gem push --host <publish-target>` with `RUBYGEMS_AUTH_TOKEN` as that
-  server's key.
+  server's key. RubyGems never uses this secret.
 
 On RubyGems a version it already has is not pushed again (no credential is asked for); the tag and
 the release follow as for a fresh push.
