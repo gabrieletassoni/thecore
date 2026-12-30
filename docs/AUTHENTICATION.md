@@ -9,8 +9,9 @@ How a **Thecore** application signs people in, and how to turn on each way of do
 | [Google](#3-google) | no | `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` |
 | [Microsoft Entra ID](#4-microsoft-entra-id) | no | `ENTRA_CLIENT_ID` + `ENTRA_CLIENT_SECRET` + `ENTRA_TENANT_ID` |
 | [Email one-time code](#6-email-one-time-code-otp) | no | code in the host app (an eligibility rule) |
+| [Company account of people who are not Users](#company-account-of-people-who-are-not-users) | no | `SUBJECT_OAUTH_RETURN_URL`, Google or Entra ID, and code in the host app |
 
-All of them share the `users` table, the [locked flag](#locked-users) and the [failed-login limit](#7-failed-login-limit). What a signed-in user may do comes from roles and permissions, not from how they signed in (see [Roles and permissions](#roles-and-permissions)).
+All but the last two share the `users` table, the [locked flag](#locked-users) and the [failed-login limit](#7-failed-login-limit). What a signed-in user may do comes from roles and permissions, not from how they signed in (see [Roles and permissions](#roles-and-permissions)).
 
 Related: [REST_API.md](REST_API.md) (JWT login and tokens), [GUIDE.md](GUIDE.md).
 
@@ -215,7 +216,7 @@ In the [Azure portal](https://portal.azure.com) → **Microsoft Entra ID** → *
 
 ### What happens
 
-As for [Google](#what-happens): "Sign in with Microsoft", existing users sign in, unknown emails get a new user with auth source `entra_id` and no role, locked users are refused. The strategy is `omniauth-entra-id` (scope `openid profile email User.Read`, response type `code`).
+As for [Google](#what-happens): "Sign in with Microsoft", existing users sign in, unknown emails get a new user with auth source `entra_id` and no role, locked users are refused. The strategy is `omniauth-entra-id` (scope `openid profile email User.Read`, response type `code`, prompt `select_account` since thecore_auth_commons 3.21.0: Microsoft always asks which account to use, so on a shared PC nobody enters with a colleague's).
 
 At the first sign-in a user is found by the token's `email` claim, which Microsoft advises against relying on ([why](https://learn.microsoft.com/en-us/entra/identity-platform/migrate-off-email-claim-authorization)): hence single tenant only. From then on the stored Entra id is what counts.
 Since 3.16.0 the Entra user id (tenant + object id) is stored at the first sign-in and used afterwards, and `OAUTH_ALLOWED_DOMAINS` applies to Entra ID too.
@@ -232,6 +233,35 @@ a bare token or another scheme is 401); every answer carries a renewed token in 
 The token of a deleted or locked user answers 401. The API OAuth callback
 (`/auth/:provider/callback` with an OmniAuth identity) finds the user by provider and Google/Entra
 id like the web sign-in, and answers the same body as the login.
+
+### Company account of people who are not Users
+
+An app on another origin can let people who have no `users` row (e.g. employees) sign in with their Google or Entra ID account and get a subject session of model_driven_api (≥ 3.29.0, its [ADR 0008](https://github.com/gabrieletassoni/model_driven_api/blob/release/3/docs/adr/0008-oauth-sign-in-for-non-user-subjects.md)). To turn it on:
+
+1. set the variables of [Google](#3-google) or [Entra ID](#4-microsoft-entra-id) (they turn on the Users' sign-in too). Entra ID needs a single tenant: with `common`, `organizations` or `consumers` this sign-in stays off;
+2. set `SUBJECT_OAUTH_RETURN_URL`, the one address of the app the browser goes back to (`https://app.example.com/#/` for an app with hash routing);
+3. register one more **Redirect URI** (Web) at the provider: `https://yourapp.example.com/auth/subject/microsoft/callback` (or `google`);
+4. in the host app, say who may enter and exchange the login code in a subject login action:
+
+```ruby
+# config/initializers, in to_prepare: [:ok, subject], or [reason], the code the app reads in ?error=
+Api::SubjectSession.oauth_resolver = lambda do |email:|
+  contact = Contact.find_by(email: email.downcase)
+  contact ? [:ok, contact] : [:account_not_enabled]
+end
+
+# in the subject login action
+contact = Api::SubjectLoginCode.redeem(code: params[:code], verifier: params[:verifier])
+return [{ error: "login_code_invalid" }, 422] unless contact
+```
+
+What the app does:
+
+1. makes a random verifier (32 bytes, URL-safe Base64), keeps it in `sessionStorage`, and navigates (never a `fetch`) to `GET /api/v2/auth/subject/<microsoft|google>?challenge=<URL-safe Base64, no padding, of the verifier's SHA-256>`;
+2. reads the end of the URL it is opened on again: `?code=`, valid 60 seconds and once, or `?error=`: the host's reason, `account_not_enabled` (also when the provider gives no email), `cancelled` or `provider_error` (anything else, a wrong start included; the reason is in the backend's log);
+3. sends code and verifier to the host's login action, which answers the session token in the `Token` header.
+
+The person is found by the provider's verified email at every sign-in; no token ever travels in a URL.
 
 ---
 
@@ -346,6 +376,7 @@ Set them in the installation's environment (the app container's env file), then 
 | Variable | Default | Effect | From |
 |---|---|---|---|
 | `OAUTH_ALLOWED_DOMAINS` | unset (nobody) | comma-separated email domains, any letter case, for which Google and Entra ID may create a user; unset → only existing users sign in through OAuth. Read at each sign-in | thecore_auth_commons |
+| `SUBJECT_OAUTH_RETURN_URL` | unset (off) | the app's address the browser goes back to after the sign-in of [people who are not Users](#company-account-of-people-who-are-not-users) | model_driven_api |
 
 ### Example
 
