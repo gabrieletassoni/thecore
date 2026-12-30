@@ -3,14 +3,19 @@
 # Tests ci/bin/github-release, the GitHub publish job's release evidence (ADR 0016, thecore#53):
 # `draft` creates the GitHub release <version> as a draft with every asset BEFORE the gem is pushed,
 # so a refused upload stops the release; `publish` turns that draft into the release after the gem
-# and the tag are pushed. `gh` is a fake that behaves like gh 2.x: `release create` fails when an
-# asset file is missing or the upload is refused, `api --jq` prints one value per line.
+# and the tag are pushed; `finish`, on a re-run, publishes the draft a failed run left after the tag.
+# `gh` is a fake that behaves like gh 2.x: `release create` fails when an asset file is missing or the
+# upload is refused, `api --jq` runs the filter on the repository's releases (FAKE_GH_RELEASES).
 require "minitest/autorun"
 require "open3"
 require "tmpdir"
 require "fileutils"
+require "json"
+require_relative "support/git_checkout"
 
 class GithubReleaseTest < Minitest::Test
+  include GitCheckout
+
   SCRIPT = File.expand_path("../bin/github-release", __dir__)
 
   FAKE_GH = <<~'SH'
@@ -34,7 +39,10 @@ class GithubReleaseTest < Minitest::Test
         done
         exit "${FAKE_GH_CREATE_EXIT:-0}" ;;
       "api repos/"*)
-        if [[ " $* " == *" --jq "* ]]; then printf '%s' "${FAKE_GH_DRAFT_IDS:-}"; fi
+        while [ $# -gt 0 ]; do
+          if [ "$1" = "--jq" ]; then jq -r "$2" <<< "${FAKE_GH_RELEASES:-[]}"; exit; fi
+          shift
+        done
         exit 0 ;;
     esac
     exit 0
@@ -78,6 +86,23 @@ class GithubReleaseTest < Minitest::Test
 
   def uploads = File.exist?(@uploads) ? File.readlines(@uploads, chomp: true).sort : []
 
+  def releases(*list) = JSON.generate(list)
+
+  def draft(id, version, target: "0123abc")
+    { "id" => id, "tag_name" => version, "draft" => true, "target_commitish" => target }
+  end
+
+  # The ids of the releases it published.
+  def published = calls.select { |c| c.include?("PATCH") && c.include?("draft=false") }.map { |c| c.grep(/releases/).first[/\d+\z/].to_i }
+
+  # The ATOM's checkout with the version tagged, as a failed run leaves it. Out: the tagged commit.
+  def tag(version)
+    git(@dir, "init", "--quiet")
+    git(@dir, "commit", "--quiet", "--allow-empty", "-m", "release")
+    git(@dir, "tag", "-a", version, "-m", "Version #{version}")
+    git(@dir, "rev-parse", "HEAD").strip
+  end
+
   def test_draft_creates_a_draft_release_with_every_asset_named_after_the_version
     out, code = run_script("draft", "3.1.0")
 
@@ -117,7 +142,7 @@ class GithubReleaseTest < Minitest::Test
   end
 
   def test_a_rerun_deletes_the_draft_a_failed_run_left_behind
-    out, code = run_script("draft", "3.1.0", FAKE_GH_DRAFT_IDS: "42\n")
+    out, code = run_script("draft", "3.1.0", FAKE_GH_RELEASES: releases(draft(42, "3.1.0")))
 
     assert_equal 0, code, out
     delete = calls.index { |c| c.include?("DELETE") }
@@ -128,7 +153,7 @@ class GithubReleaseTest < Minitest::Test
   end
 
   def test_publish_turns_the_draft_into_the_release
-    out, code = run_script("publish", "3.1.0", FAKE_GH_DRAFT_IDS: "42\n")
+    out, code = run_script("publish", "3.1.0", FAKE_GH_RELEASES: releases(draft(42, "3.1.0")))
 
     assert_equal 0, code, out
     patch = calls.find { |c| c.include?("PATCH") }
@@ -142,6 +167,54 @@ class GithubReleaseTest < Minitest::Test
 
     refute_equal 0, code, out
     assert_empty calls.select { |c| c.include?("PATCH") }
+  end
+
+  # Another run may have finished this release between this run's tag and its publication.
+  def test_publish_accepts_a_release_already_published
+    out, code = run_script("publish", "3.1.0", FAKE_GH_RELEASES: releases(draft(42, "3.1.0").merge("draft" => false)))
+
+    assert_equal 0, code, out
+    assert_empty published
+  end
+
+  # --- finish: a run whose version is already tagged ---
+
+  def test_finish_publishes_the_draft_of_the_tagged_commit
+    commit = tag("3.1.0")
+    out, code = run_script("finish", "3.1.0", FAKE_GH_RELEASES: releases(draft(42, "3.1.0", target: commit)))
+
+    assert_equal 0, code, out
+    assert_equal [42], published
+  end
+
+  def test_finish_never_publishes_the_draft_of_another_version
+    commit = tag("3.1.0")
+    out, code = run_script("finish", "3.1.0",
+                           FAKE_GH_RELEASES: releases(draft(43, "3.1.1", target: commit), draft(44, "13.1.0", target: commit)))
+
+    assert_equal 0, code, out
+    assert_empty published
+  end
+
+  # Its SBOM and reports describe other code than the tag's.
+  def test_finish_leaves_a_draft_made_from_another_commit_and_says_so
+    tag("3.1.0")
+    out, code = run_script("finish", "3.1.0", FAKE_GH_RELEASES: releases(draft(42, "3.1.0", target: "0123abc")))
+
+    assert_equal 0, code, out
+    assert_empty published
+    assert_match(/^::warning.*3\.1\.0.*0123abc/, out)
+  end
+
+  def test_finish_has_nothing_to_do_when_the_release_is_published_or_was_never_made
+    tag("3.1.0")
+    [releases, releases(draft(42, "3.1.0").merge("draft" => false))].each do |existing|
+      out, code = run_script("finish", "3.1.0", FAKE_GH_RELEASES: existing)
+
+      assert_equal 0, code, out
+      assert_empty published
+      refute_match(/::warning/, out)
+    end
   end
 
   def test_usage_error

@@ -325,7 +325,8 @@ jobs:
           if-no-files-found: warn
 
   # Release moment: a push to release/3. Runs only when every job above is green (needs), so a red
-  # job never publishes. A version whose tag exists was published before: skipped, not failed.
+  # job never publishes. A version whose tag exists was published before: only a release left as a
+  # draft is finished, the rest is skipped, not failed.
   publish:
     name: Publish + Tag
     needs: [versions, lint, test, sbom, security, practices, pins, licences]
@@ -361,11 +362,18 @@ jobs:
           ruby-version: ${{ needs.versions.outputs.ruby-version }}
 
       - uses: actions/checkout@v7
-        if: env.version_exists == 'false'
         with:
           repository: gabrieletassoni/thecore
           ref: ${{ needs.versions.outputs.line-ref }}
           path: .atom-ci
+
+      # A run that failed after pushing the tag left the release a draft: its re-run, or the next push,
+      # publishes it. Only the draft of this version made from the tagged commit.
+      - name: Finish a release left as a draft
+        if: env.version_exists == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .atom-ci/ci/bin/github-release finish "$version"
 
       # No SBOM, no publishing (ADR 0016): the gem is pushed only after this check.
       - name: Get the SBOM
@@ -450,9 +458,10 @@ jobs:
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          echo "::error title=No trusted publisher for $gem_name on RubyGems::RubyGems gave no credential to this workflow. Register a GitHub Actions trusted publisher on https://rubygems.org/gems/$gem_name/trusted_publishers (a gem never published: a pending one, https://rubygems.org/profile/oidc/pending_trusted_publishers, gem name $gem_name) with repository $REPOSITORY, workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment; for a gem never published, also pass that account's ID (shown on the Pending Trusted Publishers page) as rubygems-owner in the caller's with:. Then re-run this workflow: nothing was pushed or tagged."
+          echo "::error title=No trusted publisher for $gem_name on RubyGems::RubyGems gave no credential to this workflow. Register a GitHub Actions trusted publisher on https://rubygems.org/gems/$gem_name/trusted_publishers (a gem never published: a pending one, https://rubygems.org/profile/oidc/pending_trusted_publishers, gem name $gem_name) with repository $REPOSITORY, workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment. A gem never published also needs that account's ID (shown on the Pending Trusted Publishers page) as rubygems-owner in the caller's with: if it is missing, add it and push to release/3, which starts the release (a re-run would use the old caller). Otherwise re-run this workflow. So far nothing was pushed or tagged."
 
       - name: Publish the gem
+        id: push
         if: env.version_exists == 'false' && env.publish_with != 'none'
         env:
           # For another gem server only: to RubyGems, `gem` reads the GEM_HOST_API_KEY that the
@@ -464,6 +473,18 @@ jobs:
             GEM_HOST_API_KEY="$SERVER_KEY" gem push --host "$PUBLISH_TARGET" ./*.gem
           else
             gem push ./*.gem
+          fi
+
+      # RubyGems gives a credential to a pending trusted publisher, then refuses to create the gem
+      # unless the credential step named its owner: only the push turns red.
+      - name: Say how a new gem names its owner
+        if: failure() && steps.push.outcome == 'failure' && env.publish_with == 'trusted'
+        env:
+          OWNER: ${{ inputs.rubygems-owner }}
+        run: |
+          known=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://rubygems.org/api/v1/gems/$gem_name.json") || true
+          if [ -z "$OWNER" ] && [ "$known" = "404" ]; then
+            echo "::error title=$gem_name is new on RubyGems and its caller names no owner::RubyGems creates a new gem only for a named account. In the caller's with:, add rubygems-owner with the ID of the account that registered the pending trusted publisher (shown on https://rubygems.org/profile/oidc/pending_trusted_publishers), then push to release/3, which starts the release (a re-run would use the old caller): nothing was pushed or tagged."
           fi
 
       - name: Set git tag

@@ -54,28 +54,21 @@ class PublishJobTest < Minitest::Test
 
   def calls = File.exist?(@calls) ? File.readlines(@calls, chomp: true) : []
 
-  def choose(target:, key: "", answer: "404")
+  def choose(target:, answer: "404")
     run_step("Choose how to publish",
-             { "PUBLISH_TARGET" => target, "RUBYGEMS_AUTH_TOKEN" => key, "version" => "3.1.0",
-               "RUBYGEMS_ANSWER" => answer })
+             { "PUBLISH_TARGET" => target, "version" => "3.1.0", "RUBYGEMS_ANSWER" => answer })
   end
 
   # --- Choosing the path ---
 
-  def test_rubygems_without_a_key_publishes_through_trusted_publishing
+  def test_rubygems_publishes_through_trusted_publishing
     env, out, status = choose(target: "rubygems")
     assert status.success?, out
     assert_equal({ "gem_name" => "demo_atom", "publish_with" => "trusted" }, env)
   end
 
-  def test_rubygems_ignores_a_key_a_caller_still_passes
-    env, out, status = choose(target: "rubygems", key: "rubygems_0123")
-    assert status.success?, out
-    assert_equal({ "gem_name" => "demo_atom", "publish_with" => "trusted" }, env)
-  end
-
-  def test_another_gem_server_publishes_as_before_and_asks_rubygems_nothing
-    env, out, status = choose(target: "https://gems.example.com/", key: "server-key")
+  def test_another_gem_server_publishes_with_its_key_and_asks_rubygems_nothing
+    env, out, status = choose(target: "https://gems.example.com/")
     assert status.success?, out
     assert_equal({ "gem_name" => "demo_atom", "publish_with" => "server" }, env)
     assert_empty calls
@@ -168,6 +161,62 @@ class PublishJobTest < Minitest::Test
     _env, out, = run_step("Say what to register on RubyGems",
                           { "gem_name" => "demo_atom", "REPOSITORY" => "someone/demo_atom" })
     assert_includes out, "rubygems-owner"
+  end
+
+  # A re-run uses the caller as it was at the failed run's commit, so an added input needs a new push.
+  def test_a_refused_credential_says_when_to_push_and_when_to_re_run
+    _env, out, = run_step("Say what to register on RubyGems",
+                          { "gem_name" => "demo_atom", "REPOSITORY" => "someone/demo_atom" })
+    assert_includes out, "add it and push to release/3, which starts the release (a re-run would use the old caller)"
+    assert_includes out, "Otherwise re-run this workflow"
+  end
+
+  # --- A new gem refused at the push: its pending publisher is registered, its owner is not named ---
+
+  def explain_refused_push(owner: "", answer: "404")
+    run_step("Say how a new gem names its owner",
+             { "gem_name" => "demo_atom", "OWNER" => owner, "RUBYGEMS_ANSWER" => answer })
+  end
+
+  def test_a_new_gem_refused_at_the_push_is_told_to_name_its_owner_and_push
+    _env, out, status = explain_refused_push
+    assert status.success?, "it explains; the push is the red step: #{out}"
+    assert_match(/\A::error title=demo_atom is new on RubyGems and its caller names no owner::/, out)
+    ["rubygems-owner", "https://rubygems.org/profile/oidc/pending_trusted_publishers",
+     "push to release/3, which starts the release (a re-run would use the old caller)",
+     "nothing was pushed or tagged"].each { |value| assert_includes out, value }
+    assert_includes calls.first, "https://rubygems.org/api/v1/gems/demo_atom.json"
+  end
+
+  def test_any_other_refused_push_gets_no_misleading_advice
+    [{ answer: "200" }, { answer: "000" }, { owner: "12345" }].each do |cause|
+      _env, out, status = explain_refused_push(**cause)
+      assert status.success?, out
+      refute_includes out, "::error", cause.inspect
+    end
+  end
+
+  def test_the_advice_follows_only_a_refused_trusted_push
+    push = step("Publish the gem")
+    help = step("Say how a new gem names its owner")
+    assert_equal "failure() && steps.#{push.fetch('id')}.outcome == 'failure' && env.publish_with == 'trusted'", help["if"]
+    assert_equal({ "OWNER" => "${{ inputs.rubygems-owner }}" }, help["env"])
+    assert_equal steps.index(push) + 1, steps.index(help)
+  end
+
+  # --- A version already tagged ---
+
+  # A run that failed between the tag and the release's publication left the release a draft.
+  def test_a_run_on_a_tagged_version_only_finishes_its_release
+    tagged = steps.reject { |s| s["if"].to_s.include?("env.version_exists == 'false'") || s["if"].to_s.include?("failure()") }
+    assert_equal ["Finish a release left as a draft"], tagged.filter_map { |s| s["name"] } - ["Check if version already exists"]
+    finish = step("Finish a release left as a draft")
+    assert_equal "env.version_exists == 'true'", finish["if"]
+    assert_equal '.atom-ci/ci/bin/github-release finish "$version"', finish["run"].strip
+    assert_equal({ "GH_TOKEN" => "${{ github.token }}" }, finish["env"])
+    line = tagged.find { |s| s.dig("with", "path") == ".atom-ci" }
+    refute_nil line, "the line's scripts are checked out on a tagged version too"
+    assert_operator steps.index(line), :<, steps.index(finish)
   end
 
   def test_a_refused_credential_leaves_no_version_tag
