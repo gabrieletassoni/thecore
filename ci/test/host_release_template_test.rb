@@ -21,6 +21,7 @@ class HostReleaseTemplateTest < Minitest::Test
   EVIDENCE = "atom-ci-rc-evidence"
   DEPLOY = "atom-ci-rc-deploy"
   RELEASE = [BUILD, EVIDENCE, DEPLOY].freeze
+  PROMOTE = "atom-ci-promote"
   LINE = %w[host-security.yml host-test.yml host-release.yml].freeze
   STAGES = "stages: [test, build, deploy]\n"
   # What the host apps have in their .gitlab-ci.yml before they adopt the release file.
@@ -43,15 +44,15 @@ class HostReleaseTemplateTest < Minitest::Test
   # A new version merged into release/3 is a push like any other: nothing builds, stores or deploys.
   def test_only_a_release_candidate_publishes
     publishing = lambda do |variables|
-      pipeline(variables).jobs.select { |_name, job| job["script"].to_a.join("\n").match?(%r{ci/bin/(rc-|gitlab-release)|app-compile|docker-deploy}) }.keys.sort
+      pipeline(variables).jobs.select { |_name, job| job["script"].to_a.join("\n").match?(%r{ci/bin/(rc-|gitlab-release|promote)|app-compile|docker-deploy}) }.keys.sort
     end
 
     [BRANCH, SCHEDULE, BRANCH.merge("CI_PIPELINE_SOURCE" => "web"), tag("3.4.0")].each { |variables| assert_empty publishing.call(variables) }
-    assert_equal RELEASE.sort, publishing.call(tag("3.4.0-rc.1"))
+    assert_equal [*RELEASE, PROMOTE].sort, publishing.call(tag("3.4.0-rc.1"))
   end
 
   def test_a_release_candidate_has_the_validation_every_check_and_the_release_jobs
-    assert_equal (RELEASE_CHECKS + RELEASE + [VALIDATION]).sort, job_names(tag("3.4.0-rc.1"))
+    assert_equal (RELEASE_CHECKS + RELEASE + [VALIDATION, PROMOTE]).sort, job_names(tag("3.4.0-rc.1"))
   end
 
   # The pipeline exists so that the validation can say what is wrong. GitLab makes none with .pre jobs
@@ -61,7 +62,7 @@ class HostReleaseTemplateTest < Minitest::Test
       status = pipeline(tag(name)).run(failing: [VALIDATION])
 
       assert_equal :failed, status.delete(VALIDATION), name
-      assert_equal (RELEASE_CHECKS + RELEASE).sort.to_h { |job| [job, :skipped] }, status.sort.to_h, name
+      assert_equal (RELEASE_CHECKS + RELEASE + [PROMOTE]).sort.to_h { |job| [job, :skipped] }, status.sort.to_h, name
     end
   end
 
@@ -77,7 +78,7 @@ class HostReleaseTemplateTest < Minitest::Test
   end
 
   def test_no_check_starts_before_the_validation_is_green
-    status = pipeline(tag("3.4.0-rc.1")).run
+    status = pipeline(tag("3.4.0-rc.1")).run.except(PROMOTE)
     jobs = pipeline(tag("3.4.0-rc.1")).jobs
 
     assert_equal [:success], status.values.uniq
@@ -90,7 +91,7 @@ class HostReleaseTemplateTest < Minitest::Test
   # branch the summary still runs to say where the secret is.
   def test_the_blocking_rules_of_a_branch_hold_on_a_candidate
     [BRANCH, tag("3.4.0-rc.1")].each do |variables|
-      allowed = pipeline(variables).jobs.select { |_name, body| body["allow_failure"] }.keys.sort
+      allowed = pipeline(variables).jobs.except(PROMOTE).select { |_name, body| body["allow_failure"] }.keys.sort
 
       assert_equal %w[atom-ci-security-summary semgrep-sast], allowed
     end
@@ -193,7 +194,7 @@ class HostReleaseTemplateTest < Minitest::Test
         ATOM_CI_SBOM_APP_LICENCE: LicenseRef-Demo-Proprietary
         ATOM_CI_SBOM_SUPPLIER: Demo
     YAML
-    status = pipeline(tag("3.4.0-rc.1"), host: host).run
+    status = pipeline(tag("3.4.0-rc.1"), host: host).run.except(PROMOTE)
 
     assert_equal (RELEASE_CHECKS + RELEASE + [VALIDATION]).sort, status.keys.sort
     assert_equal [:success], status.values.uniq
@@ -205,6 +206,28 @@ class HostReleaseTemplateTest < Minitest::Test
     jobs = pipeline(tag("3.4.0-rc.1")).jobs
 
     assert_equal ["atom-ci-rc-$CI_COMMIT_TAG", "atom-ci-test-server"], jobs.values_at(BUILD, DEPLOY).map { |job| job["resource_group"] }
+  end
+
+  # --- the promotion (thecore#71) ---
+
+  # Allowed to fail, so a finished candidate's pipeline is green and waits for nobody.
+  def test_the_promotion_is_started_by_hand_and_holds_nothing_back
+    jobs = pipeline(tag("3.4.0-rc.1")).jobs
+
+    assert_equal ["manual", true], jobs[PROMOTE].values_at("when", "allow_failure")
+    assert_equal :manual, pipeline(tag("3.4.0-rc.1")).run[PROMOTE]
+    assert_empty(jobs.select { |_name, job| job["needs"].to_a.any? { |need| [need, need["job"]].include?(PROMOTE) } })
+  end
+
+  def test_the_promotion_cannot_start_before_every_release_job_is_green
+    RELEASE.each { |job| assert_equal :skipped, pipeline(tag("3.4.0-rc.1")).run(failing: [job])[PROMOTE], job }
+  end
+
+  # One name for the whole project, not one per version.
+  def test_promotions_run_one_at_a_time
+    job = pipeline(tag("3.4.0-rc.1")).jobs[PROMOTE]
+
+    assert_equal ["atom-ci-promote", [".atom-ci/ci/bin/promote"]], job.values_at("resource_group", "script")
   end
 
   def test_the_licence_gate_blocks

@@ -14,6 +14,7 @@ class FakeRegistry < FakeHttpServer
   Manifest = Struct.new(:body, :type)
 
   attr_reader :tags # "repository:tag" => digest
+  attr_accessor :refuse_push # A fault of the registry: it reads, and answers 500 to a push.
 
   def initialize(user: "ci", password: "registry-secret")
     @credentials = "Basic #{Base64.strict_encode64("#{user}:#{password}")}"
@@ -41,6 +42,8 @@ class FakeRegistry < FakeHttpServer
     repository, reference = match.captures
     action = method == "PUT" ? "push" : "pull"
     return unauthorized(repository, action) unless allowed?(headers["authorization"], repository, action)
+
+    return [500, error("UNKNOWN")] if method == "PUT" && refuse_push
 
     method == "PUT" ? put(repository, reference, headers, body) : get(repository, reference)
   end

@@ -81,9 +81,7 @@ class RcImage
   def claim_commit
     built = @api.package_file("release-candidate", @tag, "commit")
     if built.nil?
-      url = @api.package_url("release-candidate", @tag, "commit")
-      response = @api.request(Net::HTTP::Put, url, "#{@sha}\n", { "Content-Type" => "application/octet-stream" })
-      raise Failure, "Recording the commit of #{@tag} failed: HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
+      @api.store_package_file("release-candidate", @tag, "commit", "#{@sha}\n")
     elsif built.strip != @sha
       raise Failure, <<~MESSAGE
         #{@tag} was already made from commit #{built.strip}, and this is #{@sha}: a candidate never changes.

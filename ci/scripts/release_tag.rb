@@ -74,16 +74,7 @@ class ReleaseTag
      "Merge a new version into #{RELEASE_BRANCH}, in the file `#{@version_file}`, and tag the candidate of that one."]
   end
 
-  def branches
-    names = []
-    page = "1"
-    until page.to_s.empty?
-      response = get("/repository/commits/#{@sha}/refs?type=branch&per_page=100&page=#{page}")
-      names += JSON.parse(response.body).map { |ref| ref["name"] }
-      page = response["X-Next-Page"]
-    end
-    names
-  end
+  def branches = @api.list("/repository/commits/#{@sha}/refs?type=branch").map { |ref| ref["name"] }
 
   def get(path, accept_missing: false)
     response = @api.request(Net::HTTP::Get, "#{@api.project_url}#{path}")

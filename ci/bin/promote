@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Promotes a host app's tested release candidate to stable (thecore#71, ci/gitlab/host-release.yml): the
+# same image as X.Y.Z, its evidence, then the stable tag with its GitLab Release. Environment,
+# restarts and exit statuses: ci/scripts/promote.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/promote.rb" "$@"
