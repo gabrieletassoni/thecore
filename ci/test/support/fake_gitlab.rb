@@ -5,20 +5,23 @@ require "uri"
 require_relative "fake_http_server"
 
 # The part of GitLab's REST API the line's commands use, for any project id: generic packages,
-# Releases, tags and the branches a commit is on. A test sets the state up in the accessors and
-# reads it back from them.
+# Releases, tags, the branches a commit is on and a pipeline's jobs. A test sets the state up in the
+# accessors and reads it back from them.
 class FakeGitlab < FakeHttpServer
-  attr_reader :packages, :releases, :branches, :tags
+  attr_reader :packages, :releases, :branches, :tags, :jobs, :trigger_jobs
   # refuse_duplicates: the project's "Duplicate packages" setting is off; refuse: an HTTP status
   # every request gets instead of an answer (401 for a token GitLab does not accept),
-  # with refusal_body when set.
-  attr_accessor :refuse_duplicates, :refuse, :refusal_body
+  # with refusal_body when set; refuse_when: only the requests for which it returns true, given the
+  # method and the path (a fault halfway through a command).
+  attr_accessor :refuse_duplicates, :refuse, :refusal_body, :refuse_when
 
   def initialize
     @packages = {} # "pkg/version/file" => body
     @releases = {} # tag => release hash
     @branches = {} # branch => the commits on it
     @tags = {} # tag => commit
+    @jobs = {} # pipeline id => its jobs, { "name", "status", "allow_failure" }
+    @trigger_jobs = {} # the same for its trigger jobs, which GitLab lists apart
     super
   end
 
@@ -27,7 +30,7 @@ class FakeGitlab < FakeHttpServer
   private
 
   def route(method, path, query, _headers, body)
-    return [refuse, refusal_body || JSON.generate("message" => "#{refuse} refused")] if refuse
+    return [refuse, refusal_body || JSON.generate("message" => "#{refuse} refused")] if refuse && (refuse_when.nil? || refuse_when.call(method, path))
 
     case [method, path]
     in ["PUT", %r{/packages/generic/(.+)$}]
@@ -38,16 +41,30 @@ class FakeGitlab < FakeHttpServer
       [201, '{"message":"201 Created"}']
     in ["GET", %r{/packages/generic/(.+)$}]
       @packages.key?(Regexp.last_match(1)) ? [200, @packages[Regexp.last_match(1)]] : [404, "{}"]
+    in ["GET", %r{/projects/[^/]+/packages$}]
+      paginated(package_list(URI.decode_www_form(query).to_h), query)
+    in ["GET", %r{/packages/(\d+)/package_files$}]
+      package = package_list({}).find { |found| found["id"] == Regexp.last_match(1).to_i }
+      return [404, '{"message":"404 Not found"}'] unless package
+
+      paginated(package_files(package), query)
+    in ["GET", %r{/pipelines/(\d+)/(jobs|trigger_jobs)$}]
+      paginated((Regexp.last_match(2) == "jobs" ? @jobs : @trigger_jobs).fetch(Regexp.last_match(1), []), query)
     in ["GET", %r{/releases/([^/]+)$}]
       release = @releases[Regexp.last_match(1)]
       release ? [200, JSON.generate(release)] : [404, '{"message":"404 Not Found"}']
     in ["POST", %r{/releases$}]
       release = JSON.parse(body)
+      return [409, '{"message":"Release already exists"}'] if @releases.key?(release["tag_name"])
+
+      @tags[release["tag_name"]] ||= release["ref"] # The ref counts only for a tag that is not there yet.
       @releases[release["tag_name"]] = release
       [201, JSON.generate(release)]
     in ["POST", %r{/releases/([^/]+)/assets/links$}]
       @releases[Regexp.last_match(1)]["assets"]["links"] << JSON.parse(body)
       [201, body]
+    in ["GET", %r{/repository/tags$}]
+      paginated(@tags.map { |name, target| { "name" => name, "commit" => { "id" => target } } }, query)
     in ["GET", %r{/repository/tags/([^/]+)$}]
       name = URI.decode_www_form_component(Regexp.last_match(1))
       return [404, '{"message":"404 Tag Not Found"}'] unless @tags.key?(name)
@@ -60,15 +77,32 @@ class FakeGitlab < FakeHttpServer
     end
   end
 
-  # Paginated as GitLab does: 20 a page unless asked, the next page's number in X-Next-Page (empty on
-  # the last one).
+  # One package per name and version. The name is a fuzzy search, as in GitLab.
+  def package_list(params)
+    @packages.keys.map { |key| key.split("/", 3).first(2) }.uniq.each_with_index
+             .map { |(name, version), index| { "id" => index + 1, "name" => name, "version" => version, "package_type" => "generic" } }
+             .select { |package| package["name"].include?(params.fetch("package_name", "")) }
+             .select { |package| [nil, package["version"]].include?(params["package_version"]) }
+  end
+
+  def package_files(package)
+    prefix = "#{package['name']}/#{package['version']}/"
+    @packages.keys.select { |key| key.start_with?(prefix) }.map { |key| { "file_name" => key.delete_prefix(prefix) } }
+  end
+
   def commit_refs(sha, params)
     refs = []
     refs += @branches.filter_map { |name, shas| { "type" => "branch", "name" => name } if shas.include?(sha) } unless params["type"] == "tag"
     refs += @tags.filter_map { |name, target| { "type" => "tag", "name" => name } if target == sha } unless params["type"] == "branch"
+    paginated(refs, URI.encode_www_form(params))
+  end
+
+  # As GitLab does: 20 a page unless asked, the next page's number in X-Next-Page (empty on the last one).
+  def paginated(items, query)
+    params = URI.decode_www_form(query).to_h
     per_page = params.fetch("per_page", "20").to_i
     page = params.fetch("page", "1").to_i
-    more = refs.size > page * per_page
-    [200, JSON.generate(refs.slice((page - 1) * per_page, per_page) || []), { "X-Next-Page" => more ? page + 1 : "" }]
+    more = items.size > page * per_page
+    [200, JSON.generate(items.slice((page - 1) * per_page, per_page) || []), { "X-Next-Page" => more ? page + 1 : "" }]
   end
 end

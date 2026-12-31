@@ -6,7 +6,8 @@ require "yaml"
 # files merged in order, `extends` and `!reference` resolved, `workflow` and each job's `rules`
 # evaluated with the pipeline's variables. #jobs is what exists in it, name => the job with the
 # `when` its rule gave; empty when the workflow makes no pipeline or, as on GitLab, when only .pre and
-# .post jobs are left. Knows only the rules the line uses: `if` with ==, !=, =~, && and ||, `when`.
+# .post jobs are left. Knows only the rules the line uses: `if` with ==, !=, =~, && and ||, `when`,
+# `allow_failure`.
 class GitlabPipeline
   Reference = Struct.new(:path)
 
@@ -31,7 +32,8 @@ class GitlabPipeline
 
   # What GitLab runs when these jobs fail, everything else that runs being green: a job of `when`
   # on_success needs its needs green (or allowed to fail) or, without `needs`, the stages before it;
-  # `always` runs whatever happened.
+  # `always` runs whatever happened, and `manual` waits for a person (:manual), holding back what comes
+  # after it unless it is allowed to fail.
   def run(failing: [])
     all = jobs
     status = {}
@@ -39,8 +41,9 @@ class GitlabPipeline
     until pending.empty?
       name = pending.find { |n| (before(n, all) & pending).empty? } or raise "circular needs: #{pending}"
       pending.delete(name)
-      blocked = before(name, all).any? { |n| status[n] == :skipped || (status[n] == :failed && !all[n]["allow_failure"]) }
+      blocked = before(name, all).any? { |n| status[n] == :skipped || (%i[failed manual].include?(status[n]) && !all[n]["allow_failure"]) }
       status[name] = if blocked && all[name]["when"] != "always" then :skipped
+                     elsif all[name]["when"] == "manual" then :manual
                      elsif failing.include?(name) then :failed
                      else :success
                      end
@@ -100,7 +103,9 @@ class GitlabPipeline
   def in_pipeline(body)
     list = rules(body["rules"]) or return body
     rule = matching(list)
-    body.merge("when" => rule["when"] || body["when"] || "on_success") if rule && rule["when"] != "never"
+    return if rule.nil? || rule["when"] == "never"
+
+    body.merge("when" => rule["when"] || body["when"] || "on_success").merge(rule.slice("allow_failure"))
   end
 
   def matching(list) = list.find { |rule| rule["if"].nil? || true?(rule["if"]) }

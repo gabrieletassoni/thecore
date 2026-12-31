@@ -4,11 +4,14 @@
 # Environment: CI_API_V4_URL, CI_PROJECT_ID and CI_JOB_TOKEN; ATOM_CI_GITLAB_TOKEN, when set, is sent
 # as PRIVATE-TOKEN instead of the job token. Tokens are never printed. A server error or a broken
 # connection is tried 3 times, ATOM_CI_RETRY_SLEEP seconds apart (default 5).
+require "json"
 require "net/http"
 require "uri"
 
 class GitlabApi
   class Failure < StandardError; end
+  # GitLab does not accept the token for this. It says 404, not 403, of what a token may not even see.
+  class Denied < Failure; end
   class Retryable < StandardError; end
 
   def initialize(env = ENV)
@@ -26,9 +29,34 @@ class GitlabApi
   def package_file(package, version, file)
     response = request(Net::HTTP::Get, package_url(package, version, file))
     return if response.is_a?(Net::HTTPNotFound)
-    raise Failure, "Reading #{file} in package #{package} #{version} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
+    check(response, "Reading #{file} in package #{package} #{version}").body.to_s.b
+  end
 
-    response.body.to_s.b
+  # Stores a package file; GitLab keeps a second one under the same name and serves the newest, so the
+  # caller looks first.
+  def store_package_file(package, version, file, body)
+    response = request(Net::HTTP::Put, package_url(package, version, file), body, { "Content-Type" => "application/octet-stream" })
+    check(response, "Storing #{file} in package #{package} #{version}")
+  end
+
+  # Every item of a paginated list of the project; path starts with "/".
+  def list(path)
+    items = []
+    page = "1"
+    until page.to_s.empty?
+      response = request(Net::HTTP::Get, "#{project_url}#{path}#{path.include?('?') ? '&' : '?'}per_page=100&page=#{page}")
+      check(response, "GET #{path}")
+      items += JSON.parse(response.body)
+      page = response["X-Next-Page"]
+    end
+    items
+  end
+
+  # The response when GitLab did what was asked, otherwise a Failure that says what.
+  def check(response, what)
+    return response if response.is_a?(Net::HTTPSuccess)
+
+    raise %w[401 403 404].include?(response.code) ? Denied : Failure, "#{what} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}"
   end
 
   def request(klass, url, body = nil, headers = {}, attempts: 3, redirects: 3)

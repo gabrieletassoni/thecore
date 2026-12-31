@@ -10,6 +10,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
 | `ci/gitlab/host-release.yml`, `ci/bin/release-tag`, `ci/scripts/{release_tag,rc_tag}.rb` | Release candidates of a host app (GitLab only, thecore#69): `atom-ci-release-tag` validates the tag `X.Y.Z-rc.N`, then the host's checks run, see "Host apps: release candidates" |
 | `ci/bin/rc-image`, `ci/scripts/{rc_image,registry_api}.rb`, `ci/bin/rc-deploy` | The release jobs of a candidate (thecore#70): the image, built once, and the deploy to the test targets |
+| `ci/bin/promote`, `ci/scripts/promote.rb` | The promotion of a tested candidate to stable (thecore#71, ADR 0021), started by hand: the same image as `X.Y.Z`, its evidence, then the stable tag and its GitLab Release |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -17,7 +18,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
 | `ci/bin/github-release` | GitHub release evidence (ADR 0016): `draft` before the gem push (SBOM, `.sha256`, JUnit report, Security reports), `publish` after it, `finish` for a draft left behind a pushed tag |
 | `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256`, JUnit report and Security reports into the Generic package registry, and the GitLab Release linking them |
-| `ci/scripts/gitlab_api.rb` | GitLab's REST API for the release commands: token, retries |
+| `ci/scripts/gitlab_api.rb` | GitLab's REST API for the release commands: token, retries, lists, package files |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/host-test`, `ci/bin/coverage-floor-base`, `ci/gitlab/host-test.yml`, `.github/workflows/host-test.yml` | Test job of a host app (thecore#55): the same SimpleCov setup, a required floor in `.coverage-floor.yml` that is never lowered, see "Host apps: test job and coverage floor" |
@@ -134,7 +135,7 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 | --- | --- | --- | --- |
 | Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, pins, licences |
 | Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, pins, licences, then publish only if all are green |
-| Release candidate, host app | none | tag `X.Y.Z-rc.N`, with `ci/gitlab/host-release.yml` | `atom-ci-release-tag`, then the host's checks: what blocks a push to `release/3` blocks the candidate; then image, evidence and test deploy |
+| Release candidate, host app | none | tag `X.Y.Z-rc.N`, with `ci/gitlab/host-release.yml` | `atom-ci-release-tag`, then the host's checks: what blocks a push to `release/3` blocks the candidate; then image, evidence and test deploy; `atom-ci-promote` waits for a Maintainer |
 | Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, pins, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
@@ -199,13 +200,14 @@ the file (or calls the workflow), drops its own test job (a GitLab `build` with 
 `atom-ci-host-test` instead), runs the job once and commits `.coverage-floor.yml` with the values it
 printed. New host apps get it from the generators from their first commit.
 
-## Host apps: release candidates (GitLab, thecore#69, thecore#70)
+## Host apps: release candidates (GitLab, thecore#69, thecore#70, thecore#71)
 
 A Maintainer starts a release candidate (rc) of a host app by creating the tag `X.Y.Z-rc.N` on
 `release/3`. With the line's release file its pipeline validates the tag first, then runs every check
-again, builds the image, stores the release evidence and updates the test server. Merging a new version
-into `release/3` runs the checks and publishes nothing. The steps for a person are in the Workspace
-guide, "Releasing a host app". The promotion to stable is not in this file yet (spec thecore#68).
+again, builds the image, stores the release evidence and updates the test server. When the testers have
+accepted it, a Maintainer promotes that same image to the stable `X.Y.Z` from the same pipeline. Merging a
+new version into `release/3` runs the checks and publishes nothing. The steps for a person are in the
+Workspace guide, "Releasing a host app"; why it works this way is in ADR 0021.
 
 ```yaml
 include:
@@ -222,7 +224,7 @@ variables:
 
 | Tag | Pipeline |
 | --- | --- |
-| `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks, then the release jobs |
+| `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks, then the release jobs; `atom-ci-promote` is there to be started by hand |
 | meant as a candidate but malformed (`3.4.0-rc1`, `v3.4.0-rc.1`: a number, then "rc" as a word of its own) | `atom-ci-release-tag` is red, the checks are skipped |
 | any other, a stable `X.Y.Z` included | none |
 
@@ -248,7 +250,43 @@ again, or takes them from the evidence already stored. The evidence never change
 it was stored writes other files (times, timestamps), and storing those needs the next candidate. The commit of a candidate is kept in the package
 `release-candidate`, so a tag deleted and made again on another commit is refused.
 
-What the host app provides:
+### Promotion
+
+`atom-ci-promote` (`ci/bin/promote`) is a manual job of the candidate's pipeline, which never waits for it.
+Whoever starts it opens the job's page (its name, not the play button) and gives the variable `TICKET`,
+the reference of the ticket that holds the testers' OK. It is recorded, never looked up: each Workspace has
+its own tracker. The job can be started once the test deploy is green, and does, in this order:
+
+1. **image**: `backend:X.Y.Z` gets the candidate's manifest through the registry API: same digest, no
+   rebuild;
+2. **evidence**: the files of the packages `sbom`, `test-reports` and `security-reports` are copied from
+   version `X.Y.Z-rc.N` to `X.Y.Z`. The image SBOM, whose name has the candidate's tag, becomes
+   `image-backend-X.Y.Z.cdx.json` with its own `.sha256`, where the Installation SBOM looks for it;
+3. **tag and Release** `X.Y.Z`, in one call. The Release links the evidence and records the candidate, the
+   digest, the ticket and who started the job. It comes last, so a Release means that the rest is in place.
+
+It checks everything first, and changes nothing when it refuses:
+
+| Refused when | What to do |
+| --- | --- |
+| no ticket is given | start it again with "Retry job with modified values" and `TICKET` |
+| a job that may not fail is not green, the test deploy and the host's own jobs included | retry that job, then this one |
+| a higher candidate of `X.Y.Z` exists, or this one's tag was deleted | promote the highest one, once accepted |
+| `X.Y.Z` is not higher than the last stable tag | release a new version |
+| the image or a file of `X.Y.Z` exists with other content, or `X.Y.Z` was released from another candidate | release a new version: nothing is overwritten |
+| the tag `X.Y.Z` was made by hand on another commit | delete that tag, then start it again |
+| the token is missing or GitLab refuses it | set or renew it, below, then start it again |
+
+Interrupted, it is started again and does what is missing. After a finished promotion a new start changes
+nothing and is green. A promotion interrupted after the image and then superseded by a new candidate leaves
+`X.Y.Z` taken: that release needs a new version. Promotions of one project run one at a time.
+
+It needs one thing of the group: `ATOM_CI_PROMOTION_TOKEN`, a **group access token** with the role
+Maintainer and the scope `api`, in a masked and protected CI/CD variable of the group. It is never a
+person's token. A protected variable reaches the job only when the tags `*-rc.*` are protected, and only
+who may create those tags may start the job. The image is pushed with the job's own registry credentials.
+
+### What the host app provides
 
 - its name, licence and supplier, as the global variables above. A build that needs more than the
   checkout redefines `.atom-ci-rc-build-prepare` with its own `script:`; a bundle that needs a client
