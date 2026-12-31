@@ -290,9 +290,10 @@ class PinsTemplatesTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
 
   def test_both_gitlab_templates_run_it_blocking_at_every_branch_pipeline
-    { "atom-ci.yml" => ".atom-ci", "host-security.yml" => ".atom-ci-host" }.each do |file, base|
+    validation = [{ "job" => "atom-ci-release-tag", "optional" => true }] # A host's release candidate only.
+    { "atom-ci.yml" => [".atom-ci", []], "host-security.yml" => [".atom-ci-host", validation] }.each do |file, (base, needs)|
       job = YAML.safe_load_file(File.join(ROOT, "ci/gitlab", file)).fetch("atom-ci-pins")
-      assert_equal [base, "test", [], [".atom-ci/ci/bin/pins"]], job.values_at("extends", "stage", "needs", "script"), file
+      assert_equal [base, "test", needs, [".atom-ci/ci/bin/pins"]], job.values_at("extends", "stage", "needs", "script"), file
       refute job.key?("allow_failure"), file
       refute job.key?("rules"), "#{file}: the base's rules, every branch pipeline"
     end
