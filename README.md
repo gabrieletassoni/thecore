@@ -159,7 +159,7 @@ jobs:
     uses: gabrieletassoni/thecore/.github/workflows/host-test.yml@atom-ci/v3
 ```
 
-`ci/bin/host-test` (`atom-ci-host-test` on GitLab, stage `test`, every branch pipeline; job `test`
+`ci/bin/host-test` (`atom-ci-host-test` on GitLab, stage `test`, every branch pipeline and a release candidate's; job `test`
 of the GitHub workflow) runs `bin/rails db:prepare` and `bin/rails test` on the line's Postgres
 (`PG*` variables, so the host's `config/database.yml` test entry reads them, and no
 `DATABASE_URL`), with SimpleCov added on top of the host's Gemfile (`Gemfile.atom-ci`, its lock
@@ -221,7 +221,7 @@ include:
 
 `atom-ci-release-tag` (`ci/bin/release-tag`, stage `.pre`) refuses the tag, with the remedy and the
 guide's page, when it is not exactly `X.Y.Z-rc.N`, its commit is not on `release/3`, the version file
-says another version, or the tag `X.Y.Z` already exists. It gives every reason at once. When GitLab
+says another version, or the tag `X.Y.Z` already exists. A tag in the right form gets every other reason at once. When GitLab
 does not answer it is red too, and says that the tag was not checked. It reads GitLab with the job's
 own token, which can list a commit's branches from GitLab 19.4 on.
 
@@ -416,7 +416,7 @@ and Secret Detection (blocking) templates (the host drops its own includes of th
 Nothing else: the host keeps its `sbom`, `licences`, build, release and deploy jobs, and its tests
 run in `atom-ci-host-test` (see "Host apps: test job and coverage floor"). The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
-the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
+the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection`. Release is any push to `release/3`, or a release candidate (`ci/scripts/moment.rb`), not only a version change:
 an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
 `bundle lock` resolves against the host's gem servers: the `BUNDLE_*` credentials its build uses
 must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and

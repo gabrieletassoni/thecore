@@ -10,8 +10,9 @@ require_relative "fake_http_server"
 class FakeGitlab < FakeHttpServer
   attr_reader :packages, :releases, :branches, :tags
   # refuse_duplicates: the project's "Duplicate packages" setting is off; refuse: an HTTP status
-  # every request gets instead of an answer (401 for a token GitLab does not accept).
-  attr_accessor :refuse_duplicates, :refuse
+  # every request gets instead of an answer (401 for a token GitLab does not accept),
+  # with refusal_body when set.
+  attr_accessor :refuse_duplicates, :refuse, :refusal_body
 
   def initialize
     @packages = {} # "pkg/version/file" => body
@@ -26,7 +27,7 @@ class FakeGitlab < FakeHttpServer
   private
 
   def route(method, path, query, _headers, body)
-    return [refuse, JSON.generate("message" => "#{refuse} refused")] if refuse
+    return [refuse, refusal_body || JSON.generate("message" => "#{refuse} refused")] if refuse
 
     case [method, path]
     in ["PUT", %r{/packages/generic/(.+)$}]

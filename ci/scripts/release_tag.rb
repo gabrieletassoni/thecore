@@ -13,6 +13,7 @@
 #
 # Exit 0 accepted, 1 refused or not checked (GitLab did not answer), 2 usage error.
 require "json"
+require "openssl"
 require_relative "gitlab_api"
 require_relative "rc_tag"
 
@@ -101,11 +102,13 @@ if $PROGRAM_NAME == __FILE__
     warn "usage: release-tag (no arguments: it checks CI_COMMIT_TAG, set in a tag's pipeline)"
     exit 2
   end
-  version_file = ENV.fetch("ATOM_CI_SBOM_APP_VERSION_FILE", "version")
+  version_file = ENV.fetch("ATOM_CI_SBOM_APP_VERSION_FILE", "")
+  version_file = "version" if version_file.empty?
   begin
     release_tag = ReleaseTag.new(tag: tag, sha: ENV.fetch("CI_COMMIT_SHA"), api: GitlabApi.new, version_file: version_file)
     refusals = release_tag.refusals
-  rescue GitlabApi::Failure, KeyError, SystemCallError, IOError, Timeout::Error => e
+  rescue GitlabApi::Failure, KeyError, SystemCallError, IOError, Timeout::Error, SocketError,
+         OpenSSL::SSL::SSLError, JSON::ParserError => e
     warn "The tag #{tag} could not be checked: #{e.message}"
     warn "This says nothing about the tag itself: retry this job when GitLab answers."
     exit 1

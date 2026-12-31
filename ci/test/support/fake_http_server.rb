@@ -24,7 +24,9 @@ class FakeHttpServer
   private
 
   def serve(client)
-    method, target = client.gets.split
+    method, target = client.gets.to_s.scrub.split
+    return unless target&.start_with?("/") # Not HTTP: a TLS handshake.
+
     headers = {}
     while (line = client.gets) && line != "\r\n"
       key, value = line.split(": ", 2)

@@ -98,6 +98,13 @@ class ReleaseTagTest < Minitest::Test
     assert_equal 0, code, out
   end
 
+  # As ci/bin/sbom-subject reads the same variable.
+  def test_an_empty_version_file_variable_is_the_default
+    out, code = validate("3.4.0-rc.1", { "ATOM_CI_SBOM_APP_VERSION_FILE" => "" })
+
+    assert_equal 0, code, out
+  end
+
   def test_an_already_stable_version_is_refused
     @gitlab.tags["3.4.0"] = "deadbeef"
 
@@ -119,6 +126,20 @@ class ReleaseTagTest < Minitest::Test
     assert_includes out, "HTTP 403"
     assert_includes out, "could not be checked"
     refute_includes out, "Delete the tag"
+  end
+
+  # A TLS fault, or a page of a proxy with status 200.
+  def test_an_answer_that_is_not_gitlabs_is_not_checked_either
+    @gitlab.refuse = 200
+    @gitlab.refusal_body = "<html>maintenance</html>"
+    tls = { "CI_API_V4_URL" => @gitlab.url.sub("http:", "https:") }
+    [{}, tls].each do |env|
+      out, code = validate("3.4.0-rc.1", env)
+
+      assert_equal 1, code
+      assert_includes out, "could not be checked"
+      refute_includes out, "release_tag.rb:", "a backtrace"
+    end
   end
 
   def test_outside_a_tag_pipeline_it_is_a_usage_error
