@@ -109,7 +109,9 @@ class ConformanceTest < Minitest::Test
     ["docker build -t x .", "docker push $CI_REGISTRY_IMAGE/backend:1", "docker --context ci buildx build --push .", "docker image push x",
      "docker compose -f a.yml build", "/kaniko/executor --context .", "skopeo copy a b", "/usr/bin/docker-build.sh",
      "cd app && sudo -E docker push x", "for i in a b; do docker push $i; done", "if ! docker build .; then exit 1; fi",
-     "bash -c 'docker push x'", "DOCKER_BUILDKIT=1 docker build .", "id=$(docker build -q .)", "podman push x", "buildah bud ."].each do |command|
+     "bash -c 'docker push x'", "DOCKER_BUILDKIT=1 docker build .", "id=$(docker build -q .)", "podman push x", "buildah bud .",
+     "docker compose up --build", "/kaniko/executor -c . -d x", "buildctl build --frontend dockerfile.v0", "echo x | xargs -n 1 docker push",
+     "eval 'docker push x'", "echo \"$(docker build -q .)\"", "bash <<EOF\ndocker push x\nEOF"].each do |command|
       assert_red job(command), "mine", "atom-ci-rc-build"
     end
   end
@@ -118,7 +120,9 @@ class ConformanceTest < Minitest::Test
     ["release-cli create --name x", "glab release create 1.2.3", "git tag 1.2.3", "git tag -a \"$V\" -m x", "git -C . tag \"v$V\"",
      "git push origin --tags", "git push origin refs/tags/1.2.3", "curl --request POST --data '{}' \"$CI_API_V4_URL/projects/${CI_PROJECT_ID}/releases\"",
      "curl \\\n  -X POST \\\n  \"${CI_API_V4_URL}/projects/1/repository/tags?tag_name=1.2.3&ref=main\"",
-     "glab api -X POST projects/1/releases"].each do |command|
+     "glab api -X POST projects/1/releases", "curl -sX POST \"$CI_API_V4_URL/projects/1/releases\"", "git push origin 3.1.0",
+     "curl --header \"T: $(cat t)\" -X POST \"$CI_API_V4_URL/projects/1/releases\"", "git push origin \"$VERSION\"", "git tag -a 3.1.0 -m \"see -d here\"",
+     "curl -d '{\"a\": \"b; (c)\"}' $CI_API_V4_URL/projects/1/releases"].each do |command|
       assert_red job(command), "mine", "atom-ci-promote"
     end
     assert_red "#{MOVED}mine:\n  script: [echo]\n  release: {tag_name: 1.2.3, description: x}\n", "mine", "atom-ci-promote"
@@ -126,12 +130,20 @@ class ConformanceTest < Minitest::Test
 
   def test_a_deploy_is_red
     ["docker-deploy.sh", "TARGETENV=dev /usr/bin/docker-deploy.sh", "kubectl apply -f k8s", "helm upgrade app .", "docker stack deploy -c a.yml app",
-     "kamal deploy", "ssh root@host \"cd /srv && docker compose up -d\""].each do |command|
+     "kamal deploy", "bundle exec kamal deploy", "cap production deploy", "kubectl -n prod apply -f x", "helm -n x upgrade a b",
+     "docker --context p stack deploy -c a app", "docker -H ssh://u@h compose up -d", "DOCKER_HOST=ssh://u@h docker compose up -d",
+     "ssh u@h ./deploy.sh", "ssh -p 22 u@h 'bash -s' < deploy.sh", "ssh u@h <<EOF\ncd /srv\nEOF", "rsync -a --delete dist/ u@h:/srv/app/",
+     "scp app.tgz u@h:/srv", "ssh root@host \"cd /srv && docker compose up -d\""].each do |command|
       assert_red job(command), "mine", "atom-ci-rc-deploy"
     end
     ["production", { "name" => "production", "url" => "https://x" }, { "name" => "x", "action" => "start" }].each do |environment|
       assert_red MOVED + YAML.dump("mine" => { "script" => ["x"], "environment" => environment }).delete_prefix("---\n"), "mine", "environment"
     end
+  end
+
+  def test_a_job_that_talks_to_a_remote_docker_is_red
+    assert_red "#{MOVED}mine:\n  variables: {DOCKER_HOST: 'ssh://u@h'}\n  script: [docker compose up -d]\n", "mine", "DOCKER_HOST"
+    assert_passes "#{MOVED}mine:\n  variables: {DOCKER_HOST: 'tcp://docker:2375'}\n  script: [docker compose up -d]\n"
   end
 
   # --- where the commands can be ---
@@ -166,7 +178,31 @@ class ConformanceTest < Minitest::Test
     write("bin/publish", "#!/usr/bin/env bash\n# not here: git tag\nset -e\nbin/really.sh\n")
     write("bin/really.sh", "bin/publish\ndocker push x\n")
 
-    ["bin/publish", "./bin/publish", "bash bin/publish now"].each { |command| assert_red job(command), "mine", "docker push", "bin/really.sh" }
+    ["bin/publish", "./bin/publish", "bash bin/publish now", "source ./bin/publish", ". bin/publish", "$CI_PROJECT_DIR/bin/publish",
+     "cd bin && ./publish"].each { |command| assert_red job(command), "mine", "docker push", "bin/really.sh" }
+  end
+
+  # GitLab reads the second document when the first is a header.
+  def test_a_file_with_a_header_is_read
+    header = "spec:\n  inputs:\n    a: {default: b}\n---\n"
+    write("ci/deploy.yml", "#{header}to-prod:\n  script: [docker-deploy.sh]\n")
+
+    assert_red "#{header}#{MOVED}mine:\n  script: [docker push x]\n", "mine", "docker push"
+    assert_red "#{MOVED}  - local: ci/deploy.yml\n", "to-prod", "docker-deploy.sh"
+  end
+
+  def test_an_environment_that_is_only_stopped_or_read_is_not_a_deploy
+    assert_passes "#{MOVED}.e:\n  environment: {name: x, action: stop}\nmine:\n  script: [x]\n  environment: !reference [.e, environment]\n" \
+                  "other:\n  script: [x]\n  environment: {name: x, action: access}\n"
+  end
+
+  def test_a_child_pipeline_that_cannot_be_read_is_named_and_an_app_that_has_not_moved_stays_green
+    write("ci/child.yml", "a: [")
+    out, code = check("#{NOT_MOVED}mine:\n  trigger: {include: ci/child.yml}\n")
+
+    assert_equal 0, code, out
+    assert_includes out, "ci/child.yml"
+    assert_equal 0, check("\uFEFF#{NOT_MOVED}").last
   end
 
   # What the check cannot read is said, not guessed.
@@ -200,7 +236,42 @@ class ConformanceTest < Minitest::Test
           - ssh-keyscan host >> ~/.ssh/known_hosts
           - docker run --rm node:22 npm run build
           - npm run build
+          - |
+            apt-get install -y ssh git
+            docker pull $CI_REGISTRY_IMAGE/base:1
+          - |
+            ssh -T git@github.com || true
+            docker run --rm node:22 npm run build
+          - curl -f "$CI_API_V4_URL/projects/42/releases/permalink/latest"
+          - curl -fsS -G -d per_page=1 "$CI_API_V4_URL/projects/42/releases"
+          - echo "Assets ready; docker build runs in atom-ci-rc-build"
+          - echo "Preparing (docker build comes next)"
+          - |
+            cat > notes.txt <<'EOF'
+            docker push x
+            EOF
+          - git tag 2>/dev/null | sort -V
+          - git push origin --delete refs/tags/old
+          - bash -n docker-build.sh
+          - kubectl apply --dry-run=client -f x
+          - kubectl -n prod get pods
+          - helm plugin install https://example/x
+          - docker buildx build --check .
+          - docker compose up -d db
+          - rsync -a u@h:/fonts/ vendor/fonts/
+          - scp u@h:/client.tgz .
+          - ssh u@h cat /srv/licence.txt > licence.txt
     YAML
+  end
+
+  # What the log shows are the words of the command, never its options or addresses.
+  def test_no_secret_reaches_the_log
+    out = assert_red job("git -c http.extraheader=PRIVATE-TOKEN:s3cret push --tags", "docker -H tcp://u:s3cret@h build .",
+                         "curl -H 'T: s3cret' -X POST https://u:s3cret@h/api/v4/projects/1/releases"), "mine"
+    out << check("#{MOVED}  - remote: https://u:s3cret@ci.example/x.yml?private_token=s3cret\n").first
+
+    assert_includes out, "ci.example/x.yml"
+    refute_includes out, "s3cret"
   end
 
   def test_a_preparation_that_publishes_is_red
@@ -216,8 +287,20 @@ class ConformanceTest < Minitest::Test
                   "atom-ci-sbom:\n  script: [apt-get install -y libclient, .atom-ci/ci/bin/sbom]\n"
 
     %w[atom-ci-release-tag atom-ci-rc-build atom-ci-rc-evidence atom-ci-rc-deploy atom-ci-promote atom-ci-production-deploy].each do |name|
-      assert_red "#{MOVED}#{name}:\n  script: [echo skipped]\n", name, "replaces"
+      assert_red "#{MOVED}#{name}:\n  script: [echo skipped]\n", name, "changes"
     end
+  end
+
+  # Switched off, the line's job releases nothing, or no longer blocks.
+  def test_a_line_job_may_not_be_switched_off
+    ["rules: [{when: never}]", "when: manual", "allow_failure: true"].each do |body|
+      %w[atom-ci-rc-build atom-ci-conformance].each { |name| assert_red "#{MOVED}#{name}:\n  #{body}\n", name, "changes" }
+    end
+  end
+
+  def test_what_an_app_adds_after_a_line_job_is_checked_as_its_own
+    assert_passes "#{MOVED}atom-ci-rc-build:\n  after_script: [df -h]\n"
+    assert_red "#{MOVED}atom-ci-rc-build:\n  after_script: [docker push x]\n", "atom-ci-rc-build", "docker push"
   end
 
   def test_the_lines_release_commands_in_a_job_of_the_app_are_red

@@ -7,12 +7,12 @@ the line's files; documentation, ADRs and samples live on `master`.
 | --- | --- |
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security` + `practices` + `pins`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus Secret Detection (blocking), report-only SAST and `atom-ci-security-summary` |
-| `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
+| `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, `atom-ci-conformance`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
 | `ci/gitlab/host-release.yml`, `ci/bin/release-tag`, `ci/scripts/{release_tag,rc_tag}.rb` | Release candidates of a host app (GitLab only, thecore#69): `atom-ci-release-tag` validates the tag `X.Y.Z-rc.N`, then the host's checks run, see "Host apps: release candidates" |
 | `ci/bin/rc-image`, `ci/scripts/{rc_image,registry_api}.rb`, `ci/bin/rc-deploy` | The release jobs of a candidate (thecore#70): the image, built once, and the deploy to the test targets |
 | `ci/bin/promote`, `ci/scripts/promote.rb` | The promotion of a tested candidate to stable (thecore#71, ADR 0021), started by hand: the same image as `X.Y.Z`, its evidence, then the stable tag and its GitLab Release |
 | `ci/bin/production-deploy`, `ci/scripts/{promoted_check,promotion}.rb`, `ci/lib/deploy-targets.sh` | The production deploy of a promoted stable tag (thecore#72), started by hand: checks the tag's creator and the image's digest, then installs the image already published |
-| `ci/bin/conformance`, `ci/scripts/{conformance,release_commands}.rb`, `ci/conformance.yml` | Conformance check of host apps (thecore#73): they release only through `ci/gitlab/host-release.yml`; the file holds the line's setting |
+| `ci/bin/conformance`, `ci/scripts/{conformance,pipeline_config,release_commands,shell_script}.rb`, `ci/conformance.yml` | Conformance check of host apps (thecore#73): they release only through `ci/gitlab/host-release.yml`; the file holds the line's setting |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -377,21 +377,27 @@ so an app gets it with no change. It needs no bundle, network or token.
 **The setting** is `block_every_app` in `ci/conformance.yml`, `false` for now. It is switched on when the last
 host app has moved (thecore#75). It is a file of the line and not a CI variable, so no app can change it.
 
-A job releases when it
+A job of the app's own is reported when it
 
-- builds or pushes an image: `app-compile.sh`, `docker build`, `docker push` and the like;
-- stores release evidence, creates a Release or makes a version tag: `gitlab-release`, `release-cli`, `glab release`, `git tag`, `git push`
-  of tags, a write to those pages of GitLab's API, the keyword `release:`;
-- deploys: `docker-deploy.sh`, `kubectl`, `helm`, Docker over `ssh` and the like, the keyword `environment:`;
-- runs one of the line's release commands, or replaces the script of one of the line's release jobs.
+- builds or pushes an image: `app-compile.sh`, `docker build`, `docker push` and the like. The check cannot
+  tell the app's image from another, so any image counts;
+- stores release evidence, creates a Release or makes a version tag: `gitlab-release`, `release-cli`,
+  `glab release`, `git tag`, `git push` of a tag, a write to those pages of GitLab's API, the keyword `release:`;
+- deploys: `docker-deploy.sh`, `kubectl`, `helm`, a command or files sent to a server (`ssh`, `rsync`, `scp`), a
+  remote Docker, the keyword `environment:`;
+- runs one of the line's release commands.
+
+So is a job of the line that releases, or the check itself, when the app gives it its own script, `rules`,
+`when` or `allow_failure`. `tags`, `variables` and an `after_script` are fine.
 
 It follows `extends`, `!reference`, anchors, the repo's own included files and child pipelines, and the
 shell scripts that a job runs. What a build needs first is not reported: put it in
-`.atom-ci-rc-build-prepare`. A hidden job that no job uses is not checked.
+`.atom-ci-rc-build-prepare`. A hidden job that no job uses is not checked. The log names the command, never
+its options or addresses.
 
 It reads text and runs nothing, so it keeps the mechanisms from drifting apart, but does not stop someone who
-hides a release. An include from another project or server is named in the log as not checked. Exit
-status: 0 conforms or report only, 1 it does not, 2 the configuration can't be read.
+hides a release, or who replaces the check's own script. An include from another project or server is named
+in the log as not checked. Exit status: 0 conforms or report only, 1 it does not, 2 the configuration can't be read.
 
 ## Gem SBOM
 
@@ -558,7 +564,7 @@ Nothing else: without `ci/gitlab/host-release.yml` the host keeps its `sbom`, `l
 deploy jobs (with it they are the line's, see "Host apps: release candidates"), and its tests
 run in `atom-ci-host-test` (see "Host apps: test job and coverage floor"). The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
-the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection`. Release is any push to `release/3`, or a release candidate (`ci/scripts/moment.rb`), not only a version change:
+the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection` (not `atom-ci-conformance`: it only reports for a host that still has its own `build`). Release is any push to `release/3`, or a release candidate (`ci/scripts/moment.rb`), not only a version change:
 an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
 `bundle lock` resolves against the host's gem servers: the `BUNDLE_*` credentials its build uses
 must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and
