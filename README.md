@@ -11,6 +11,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/gitlab/host-release.yml`, `ci/bin/release-tag`, `ci/scripts/{release_tag,rc_tag}.rb` | Release candidates of a host app (GitLab only, thecore#69): `atom-ci-release-tag` validates the tag `X.Y.Z-rc.N`, then the host's checks run, see "Host apps: release candidates" |
 | `ci/bin/rc-image`, `ci/scripts/{rc_image,registry_api}.rb`, `ci/bin/rc-deploy` | The release jobs of a candidate (thecore#70): the image, built once, and the deploy to the test targets |
 | `ci/bin/promote`, `ci/scripts/promote.rb` | The promotion of a tested candidate to stable (thecore#71, ADR 0021), started by hand: the same image as `X.Y.Z`, its evidence, then the stable tag and its GitLab Release |
+| `ci/bin/production-deploy`, `ci/scripts/{promoted_check,promotion}.rb`, `ci/lib/deploy-targets.sh` | The production deploy of a promoted stable tag (thecore#72), started by hand: checks the tag's creator and the image's digest, then installs the image already published |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -136,6 +137,7 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 | Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, pins, licences |
 | Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, pins, licences, then publish only if all are green |
 | Release candidate, host app | none | tag `X.Y.Z-rc.N`, with `ci/gitlab/host-release.yml` | `atom-ci-release-tag`, then the host's checks: what blocks a push to `release/3` blocks the candidate; then image, evidence and test deploy; `atom-ci-promote` waits for a Maintainer |
+| Stable tag, host app | none | tag `X.Y.Z`, with `ci/gitlab/host-release.yml` and an active production target | `atom-ci-production-deploy` alone, waiting for a Maintainer |
 | Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, pins, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
@@ -200,7 +202,7 @@ the file (or calls the workflow), drops its own test job (a GitLab `build` with 
 `atom-ci-host-test` instead), runs the job once and commits `.coverage-floor.yml` with the values it
 printed. New host apps get it from the generators from their first commit.
 
-## Host apps: release candidates (GitLab, thecore#69, thecore#70, thecore#71)
+## Host apps: release candidates (GitLab, thecore#69, thecore#70, thecore#71, thecore#72)
 
 A Maintainer starts a release candidate (rc) of a host app by creating the tag `X.Y.Z-rc.N` on
 `release/3`. With the line's release file its pipeline validates the tag first, then runs every check
@@ -226,7 +228,8 @@ variables:
 | --- | --- |
 | `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks, then the release jobs; `atom-ci-promote` is there to be started by hand |
 | meant as a candidate but malformed (`3.4.0-rc1`, `v3.4.0-rc.1`: a number, then "rc" as a word of its own) | `atom-ci-release-tag` is red, the checks are skipped |
-| any other, a stable `X.Y.Z` included | none |
+| `X.Y.Z`, when the app has an active production target | `atom-ci-production-deploy` alone, to be started by hand |
+| `X.Y.Z` without one, and any other | none |
 
 `atom-ci-release-tag` (`ci/bin/release-tag`, stage `.pre`) refuses the tag, with the remedy and the
 guide's page, when it is not exactly `X.Y.Z-rc.N`, its commit is not on `release/3`, the version file
@@ -288,6 +291,32 @@ Maintainer and the scope `api`, in a masked and protected CI/CD variable of the 
 person's token. A protected variable reaches the job only when the tags `*-rc.*` are protected, and only
 who may create those tags may start the job. The image is pushed with the job's own registry credentials.
 
+### Production deploy
+
+For a cloud installation. A production target is a directory `vendor/deploytargets/<provider>/` with a
+`docker_host` file and one `<installation>.env`; adding it is all it takes, from the next version on, because
+the job reads the target in the tag's commit. Renaming the file to `docker_host.disabled` turns it off.
+
+With an active target the pipeline of the stable tag `X.Y.Z` has one job, `atom-ci-production-deploy`
+(`ci/bin/production-deploy`), and stays blocked until a Maintainer starts it. Without one the tag has no
+pipeline. The job installs `backend:X.Y.Z`, the image already published, on every production target, with no
+rebuild. A failed deploy is red and can be retried. It does not compare `X.Y.Z` with what is installed:
+whoever starts it chooses the version. It checks first, and deploys nothing when it refuses:
+
+| Refused when | What to do |
+| --- | --- |
+| the user of `ATOM_CI_PROMOTION_TOKEN` did not create the tag, or `X.Y.Z` has no Release, or one without the image's digest | delete the tag (GitLab deletes its Release too) and start `atom-ci-promote` again in the accepted candidate's pipeline |
+| the pipeline was started by hand, not by the tag | start the job in the tag's own pipeline (source `push`) |
+| the tag was deleted, or made again on another commit | as for a tag made by hand |
+| `backend:X.Y.Z` has another digest than the Release records | find out who changed it, then release a new version |
+| a target does not have exactly one `.env`, or has an `image` file: only `backend` is promoted | correct it in a new version |
+| the token is missing or GitLab refuses it | set or renew it, then start it again |
+
+GitLab's tags do not say who made them, so the job reads the user of the pipeline that the tag started.
+Renew the token by **rotating** it, which keeps its user: with a new token instead, the versions
+released before it no longer count as promoted. The job needs the tags `X.Y.Z` protected, to receive
+`ATOM_CI_PROMOTION_TOKEN` and any protected variable of the deploy.
+
 ### What the host app provides
 
 - its name, licence and supplier, as the global variables above. A build that needs more than the
@@ -298,11 +327,11 @@ who may create those tags may start the job. The image is pushed with the job's 
 - if it has its own `stages:`, `test`, `build` and `deploy` in this order. Whatever must be green before
   the image goes in a stage before `build`;
 - the CI variables of the build and the deploy (`BUNDLE_*`, `SSH_PRIVATE_KEY`, `LABS_CREDENTIALS_TOKEN`)
-  available to its tags: a protected variable needs the tag `*-rc.*` protected;
+  available to its tags: a protected variable needs the tags `*-rc.*` and, for a production deploy, `X.Y.Z` protected;
 - the four includes above, from the same ref. The checks a candidate runs come from the other files:
   with the release file alone GitLab makes no pipeline;
-- **no `workflow:` of its own.** The file brings the one that gives candidates a pipeline and no other
-  tag. A host's `workflow: rules:` replaces it, and the usual "never on tags" there means that a
+- **no `workflow:` of its own.** The file brings the one that gives a pipeline to candidates, to stable tags
+  of an app with a production target, and to no other tag. A host's `workflow: rules:` replaces it, and the usual "never on tags" there means that a
   candidate runs nothing;
 - the version `X.Y.Z` in the file `version`, or in the one the global variable
   `ATOM_CI_SBOM_APP_VERSION_FILE` names (the build and the deploy read only `version`);
@@ -320,7 +349,8 @@ who may create those tags may start the job. The image is pushed with the job's 
       - if: $CI_COMMIT_BRANCH
   ```
 
-- a rule or an `only:` on each of its other jobs: a job without either runs on a candidate's tag too.
+- a rule or an `only:` on each of its other jobs: a job without either runs on a candidate's tag too,
+  and on a stable tag's.
 
 On a candidate a red `secret_detection` skips `atom-ci-security-summary`: file and line are in that
 job's artifact. A host app that does not include the file runs nothing on tags, as before.

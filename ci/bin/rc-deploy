@@ -20,20 +20,9 @@ if ! ruby -r "$scripts/rc_tag.rb" -e 'exit RC_TAG.match?(ARGV[0])' "$tag"; then
 fi
 guide="$(ruby -r "$scripts/rc_tag.rb" -e 'puts RELEASE_GUIDE')"
 
-shopt -s nullglob
-installations=()
-for host_file in vendor/deploytargets/*/docker_dev_host; do
-  provider="$(dirname "$host_file")"
-  found=("$provider"/*.env)
-  if [ "${#found[@]}" -ne 1 ]; then
-    echo "$provider has ${#found[@]} <installation>.env files: a test target has one."
-    echo "Give each installation its own directory in vendor/deploytargets, or turn the target off by renaming docker_dev_host"
-    echo "to docker_dev_host.disabled. Then create the next release candidate."
-    echo "Guide: $guide"
-    exit 1
-  fi
-  installations+=("${found[@]}")
-done
+# shellcheck source=ci/lib/deploy-targets.sh
+. "$scripts/../lib/deploy-targets.sh"
+find_installations docker_dev_host "Then create the next release candidate." || { echo "Guide: $guide"; exit 1; }
 
 if [ "${#installations[@]}" -eq 0 ]; then
   echo "No deploy was made: this app has no active test target (vendor/deploytargets/<provider>/docker_dev_host)."

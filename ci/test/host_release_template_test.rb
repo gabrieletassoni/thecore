@@ -22,6 +22,9 @@ class HostReleaseTemplateTest < Minitest::Test
   DEPLOY = "atom-ci-rc-deploy"
   RELEASE = [BUILD, EVIDENCE, DEPLOY].freeze
   PROMOTE = "atom-ci-promote"
+  PRODUCTION = "atom-ci-production-deploy"
+  TARGETS = %w[version vendor/deploytargets/labs/docker_dev_host vendor/deploytargets/labs/app.env].freeze
+  WITH_PRODUCTION = [*TARGETS, "vendor/deploytargets/cloud/docker_host", "vendor/deploytargets/cloud/app.env"].freeze
   LINE = %w[host-security.yml host-test.yml host-release.yml].freeze
   STAGES = "stages: [test, build, deploy]\n"
   # What the host apps have in their .gitlab-ci.yml before they adopt the release file.
@@ -32,7 +35,9 @@ class HostReleaseTemplateTest < Minitest::Test
 
   def tag(name) = { "CI_PIPELINE_SOURCE" => "push", "CI_COMMIT_TAG" => name }
 
-  def pipeline(variables, files: LINE, host: STAGES) = GitlabPipeline.new(files, variables, host: host)
+  def pipeline(variables, files: LINE, host: STAGES, repository: TARGETS)
+    GitlabPipeline.new(files, variables, host: host, repository: repository)
+  end
 
   def job_names(...) = pipeline(...).jobs.keys.sort
 
@@ -44,7 +49,7 @@ class HostReleaseTemplateTest < Minitest::Test
   # A new version merged into release/3 is a push like any other: nothing builds, stores or deploys.
   def test_only_a_release_candidate_publishes
     publishing = lambda do |variables|
-      pipeline(variables).jobs.select { |_name, job| job["script"].to_a.join("\n").match?(%r{ci/bin/(rc-|gitlab-release|promote)|app-compile|docker-deploy}) }.keys.sort
+      pipeline(variables).jobs.select { |_name, job| job["script"].to_a.join("\n").match?(%r{ci/bin/(rc-|gitlab-release|promote|production)|app-compile|docker-deploy}) }.keys.sort
     end
 
     [BRANCH, SCHEDULE, BRANCH.merge("CI_PIPELINE_SOURCE" => "web"), tag("3.4.0")].each { |variables| assert_empty publishing.call(variables) }
@@ -228,6 +233,36 @@ class HostReleaseTemplateTest < Minitest::Test
     job = pipeline(tag("3.4.0-rc.1")).jobs[PROMOTE]
 
     assert_equal ["atom-ci-promote", [".atom-ci/ci/bin/promote"]], job.values_at("resource_group", "script")
+  end
+
+  # --- the production deploy (thecore#72) ---
+
+  def test_a_stable_tag_of_an_app_with_a_production_target_has_the_production_deploy_only
+    jobs = pipeline(tag("3.4.0"), repository: WITH_PRODUCTION).jobs
+
+    assert_equal [PRODUCTION], jobs.keys
+    assert_equal ["manual", [".atom-ci/ci/bin/production-deploy"]], jobs[PRODUCTION].values_at("when", "script")
+  end
+
+  def test_without_an_active_production_target_a_stable_tag_runs_nothing
+    [[], TARGETS, [*TARGETS, "vendor/deploytargets/cloud/docker_host.disabled", "vendor/deploytargets/cloud/app.env"],
+     %w[docker_host vendor/deploytargets/docker_host vendor/deploytargets/cloud/old/docker_host]].each do |repository|
+      assert_empty job_names(tag("3.4.0"), repository: repository), repository
+    end
+  end
+
+  def test_the_production_deploy_is_on_no_branch_candidate_nightly_or_other_tag
+    others = %w[3.4.0-rc.1 3.4.0-rc1 v3.4.0 3.4 3.4.0.1 3.4.0-beta.1 archive/3.4.0].map { |name| tag(name) }
+    [BRANCH, BRANCH.merge("CI_PIPELINE_SOURCE" => "web"), SCHEDULE, *others].each do |variables|
+      refute_includes job_names(variables, repository: WITH_PRODUCTION), PRODUCTION, variables
+    end
+  end
+
+  # Nothing else is in that pipeline, so a deploy that fails must make it red.
+  def test_a_failed_production_deploy_is_red_and_two_never_run_together
+    job = pipeline(tag("3.4.0"), repository: WITH_PRODUCTION).jobs[PRODUCTION]
+
+    assert_equal [false, "atom-ci-production"], [job.fetch("allow_failure", false), job["resource_group"]]
   end
 
   def test_the_licence_gate_blocks

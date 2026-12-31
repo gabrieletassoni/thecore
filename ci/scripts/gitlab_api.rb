@@ -20,6 +20,7 @@ class GitlabApi
     @project = env.fetch("CI_PROJECT_ID") { raise Failure, "CI_PROJECT_ID is not set" }
   end
 
+  def api_url = @api
   def project_url = "#{@api}/projects/#{URI.encode_www_form_component(@project)}"
 
   # A file of the project's Generic package registry.
