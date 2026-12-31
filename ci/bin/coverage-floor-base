@@ -6,6 +6,7 @@
 #   - a GitHub pull request: its base (ATOM_CI_FLOOR_BASE, set by the workflow; wins when set);
 #   - the default branch: the commit before the push (CI_COMMIT_BEFORE_SHA, or ATOM_CI_BEFORE_SHA on
 #     GitHub); without a push (a schedule, a run started by hand) HEAD's first parent;
+#   - a tag (GitLab, a release candidate): its commit is on the default branch, so HEAD's first parent;
 #   - any other branch: the merge base of HEAD and the default branch, so a floor lowered on the
 #     branch is red at every push, not only at the one that lowers it. Needs the whole history: a
 #     shallow checkout is completed, since a cut one could name an older base.
@@ -47,6 +48,7 @@ merge_base_with() {
 branch="${CI_COMMIT_BRANCH:-}"
 if [ -z "$branch" ] && [ "${GITHUB_REF_TYPE:-}" = branch ]; then branch="${GITHUB_REF_NAME:-}"; fi
 default_branch="${ATOM_CI_DEFAULT_BRANCH:-${CI_DEFAULT_BRANCH:-}}"
+if [ -n "${CI_COMMIT_TAG:-}" ]; then branch="$default_branch"; fi
 before="${ATOM_CI_BEFORE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
 if [[ "$before" =~ ^0+$ ]]; then before=""; fi
 

@@ -15,7 +15,7 @@ class CoverageFloorBaseTest < Minitest::Test
 
   SCRIPT = File.expand_path("../bin/coverage-floor-base", __dir__)
   ZEROS = "0" * 40
-  CI_VARIABLES = %w[ATOM_CI_FLOOR_BASE ATOM_CI_BEFORE_SHA ATOM_CI_DEFAULT_BRANCH CI_COMMIT_BEFORE_SHA CI_COMMIT_BRANCH
+  CI_VARIABLES = %w[ATOM_CI_FLOOR_BASE ATOM_CI_BEFORE_SHA ATOM_CI_DEFAULT_BRANCH CI_COMMIT_BEFORE_SHA CI_COMMIT_BRANCH CI_COMMIT_TAG
                     CI_DEFAULT_BRANCH CI_MERGE_REQUEST_DIFF_BASE_SHA GITHUB_REF_NAME GITHUB_REF_TYPE].freeze
 
   def setup
@@ -120,6 +120,16 @@ class CoverageFloorBaseTest < Minitest::Test
     assert_equal 0, code, @stdout + @stderr
     refute_path_exists @out
     assert_includes @stdout, "no .coverage-floor.yml"
+  end
+
+  # --- a release candidate's tag (GitLab) ---
+
+  # Its commit is on the default branch, so the merge base would be the commit itself and no lowered
+  # floor would ever be red.
+  def test_a_tag_compares_with_the_parent_as_the_default_branch_does
+    env = gitlab(nil).merge("CI_COMMIT_TAG" => "3.4.0-rc.1")
+
+    assert_base "line: 80\nbranch: 60\n", @first, run_base(env)
   end
 
   # --- any other branch ---
