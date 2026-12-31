@@ -5,16 +5,17 @@ require "uri"
 require_relative "fake_http_server"
 
 # The part of GitLab's REST API the line's commands use, for any project id: generic packages,
-# Releases, tags, the branches a commit is on and a pipeline's jobs. A test sets the state up in the
+# Releases, tags, the branches a commit is on, a pipeline with its jobs and the token's user. A test sets the state up in the
 # accessors and reads it back from them.
 class FakeGitlab < FakeHttpServer
-  attr_reader :packages, :releases, :branches, :tags, :jobs, :trigger_jobs
+  attr_reader :packages, :releases, :branches, :tags, :jobs, :trigger_jobs, :pipelines
   # refuse_duplicates: the project's "Duplicate packages" setting is off; refuse: an HTTP status
   # every request gets instead of an answer (401 for a token GitLab does not accept),
   # with refusal_body when set; refuse_when: only the requests for which it returns true, given the
   # method and the path (a fault halfway through a command); lose_answer: the same, but the request is
   # carried out and only its answer is a 502, once.
-  attr_accessor :refuse_duplicates, :refuse, :refusal_body, :refuse_when, :lose_answer
+  # user: whose token the requests carry, the same for every token.
+  attr_accessor :user, :refuse_duplicates, :refuse, :refusal_body, :refuse_when, :lose_answer
 
   def initialize
     @packages = {} # "pkg/version/file" => body
@@ -23,6 +24,8 @@ class FakeGitlab < FakeHttpServer
     @tags = {} # tag => commit
     @jobs = {} # pipeline id => its jobs, { "name", "status", "allow_failure" }
     @trigger_jobs = {} # the same for its trigger jobs, which GitLab lists apart
+    @pipelines = {} # pipeline id => { "source", "user" => { "id", "username" }, ... }
+    @user = { "id" => 900, "username" => "group_5_bot_ab12", "bot" => true }
     super
   end
 
@@ -54,6 +57,11 @@ class FakeGitlab < FakeHttpServer
       return [404, '{"message":"404 Not found"}'] unless package
 
       paginated(package_files(package), query)
+    in ["GET", %r{/api/v4/user$}]
+      [200, JSON.generate(user)]
+    in ["GET", %r{/pipelines/(\d+)$}]
+      found = @pipelines[Regexp.last_match(1)]
+      found ? [200, JSON.generate(found)] : [404, '{"message":"404 Not found"}']
     in ["GET", %r{/pipelines/(\d+)/(jobs|trigger_jobs)$}]
       paginated((Regexp.last_match(2) == "jobs" ? @jobs : @trigger_jobs).fetch(Regexp.last_match(1), []), query)
     in ["GET", %r{/releases/([^/]+)$}]
@@ -64,7 +72,7 @@ class FakeGitlab < FakeHttpServer
       return [409, '{"message":"Release already exists"}'] if @releases.key?(release["tag_name"])
 
       @tags[release["tag_name"]] ||= release["ref"] # The ref counts only for a tag that is not there yet.
-      @releases[release["tag_name"]] = release
+      @releases[release["tag_name"]] = release.merge("author" => user)
       [201, JSON.generate(release)]
     in ["POST", %r{/releases/([^/]+)/assets/links$}]
       @releases[Regexp.last_match(1)]["assets"]["links"] << JSON.parse(body)

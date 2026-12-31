@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Deploys a host app's stable version to its production targets (thecore#72, ci/gitlab/host-release.yml),
+# in the app's checkout, with the Thecore images' docker-deploy.sh: the image already published as
+# backend:X.Y.Z, never a rebuild. A production target is a provider directory
+# vendor/deploytargets/<provider>/ with a docker_host file and one <installation>.env.
+#
+# Only a version that a promotion released: ci/scripts/promoted_check.rb looks at the tag's creator and
+# the image's digest first.
+#
+# Environment: CI_COMMIT_TAG (X.Y.Z), that of promoted_check.rb and what docker-deploy.sh reads
+# (SSH_PRIVATE_KEY, CI_REGISTRY_*).
+# Exit 0 deployed; 1 not deployed (refused, not checked, a target that is not right or none, a deploy that
+# failed); 2 not a stable tag.
+set -euo pipefail
+scripts="$(cd "$(dirname "$0")/../scripts" && pwd)"
+tag="${CI_COMMIT_TAG:-}"
+if ! ruby -r "$scripts/rc_tag.rb" -e 'exit STABLE_TAG.match?(ARGV[0])' "$tag"; then
+  echo "'$tag' is not a stable tag (X.Y.Z): nothing to deploy." >&2
+  exit 2
+fi
+guide="$(ruby -r "$scripts/rc_tag.rb" -e 'puts RELEASE_GUIDE')"
+new_version="A released version never changes: merge the fix as a new version, then tag, test and promote it."
+
+# shellcheck source=ci/lib/deploy-targets.sh
+. "$scripts/../lib/deploy-targets.sh"
+find_installations docker_host "$new_version" || { echo "Guide: $guide"; exit 1; }
+
+if [ "${#installations[@]}" -eq 0 ]; then
+  echo "$tag is not deployed: this app has no active production target (vendor/deploytargets/<provider>/docker_host)."
+  echo "Add one. $new_version"
+  echo "Guide: $guide"
+  exit 1
+fi
+
+# docker-deploy.sh would install backend-<image>, which the line neither builds nor promotes.
+for installation in "${installations[@]}"; do
+  image="$(dirname "$installation")/image"
+  if [ -f "$image" ]; then
+    echo "$tag is not deployed: $image asks for the image backend-$(cat "$image"), and a promotion publishes only backend."
+    echo "Delete that file. $new_version"
+    echo "Guide: $guide"
+    exit 1
+  fi
+done
+
+ruby "$scripts/promoted_check.rb"
+
+echo "Deploying $tag to ${#installations[@]} production installation(s):"
+printf '  %s\n' "${installations[@]#vendor/deploytargets/}"
+# An empty TARGETENV is production.
+if ! env -u ATOM_CI_PROMOTION_TOKEN TARGETENV= THECORE_IMAGE_TAG="$tag" docker-deploy.sh; then
+  echo
+  echo "The deploy failed: $tag is not installed on every production target."
+  echo "The reason is above. When it is fixed (server reachable, disk space), retry this job: no new tag is needed."
+  echo "Guide: $guide"
+  exit 1
+fi

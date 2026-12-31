@@ -1,5 +1,5 @@
-# ATOM CI line atom-ci/v3, GitLab: the release candidates of a host app (thecore#69, #70 and #71,
-# spec thecore#68).
+# ATOM CI line atom-ci/v3, GitLab: the release candidates of a host app, their promotion and the
+# production deploy (thecore#69, #70, #71 and #72, spec thecore#68).
 #
 # A host's .gitlab-ci.yml includes ci/versions.yml and this file from the same ref, next to the
 # line's checks, whose files bring the jobs a candidate runs:
@@ -19,7 +19,9 @@
 #   X.Y.Z-rc.N                            atom-ci-release-tag, then every check, then the release jobs, then
 #                                         atom-ci-promote waits for a Maintainer
 #   meant as a candidate, but malformed   atom-ci-release-tag says how to write it; the checks are skipped
-#   any other, X.Y.Z included             none
+#   X.Y.Z                                 atom-ci-production-deploy, waiting for a Maintainer, when the app has
+#                                         an active production target; none otherwise
+#   any other                             none
 #
 #   atom-ci-release-tag  ci/bin/release-tag: the tag is X.Y.Z-rc.N, its commit is on release/3, the
 #                        version file says X.Y.Z and X.Y.Z is not released yet. In stage .pre, and
@@ -39,6 +41,11 @@
 #                        TICKET: the same image as X.Y.Z, its evidence, then the stable tag and its
 #                        GitLab Release, with the group's ATOM_CI_PROMOTION_TOKEN
 #
+# Only on a stable tag, when the repository has a vendor/deploytargets/<provider>/docker_host:
+#
+#   atom-ci-production-deploy  ci/bin/production-deploy, by hand: checks that the promotion created the tag
+#                        and that the image is the one of its Release, then installs it, no rebuild
+#
 # A candidate is the `release` moment (ci/scripts/moment.rb): what blocks a push to release/3 blocks it.
 
 # The default of a host without `stages`. A host's own list replaces it, and has these three in this
@@ -50,10 +57,15 @@ variables:
   # form on purpose (ci/scripts/rc_tag.rb): a mistyped tag must get the validation's message, not
   # silence. The rules of the line's other host files read it, and are never true without this file.
   ATOM_CI_RC_TAG: '/\d[._+-]?rc([\dv._-]|$)/i'
+  # A stable version's tag. The command refuses the leading zeros that this lets through (03.4.0).
+  ATOM_CI_STABLE_TAG: '/^\d+\.\d+\.\d+$/'
 
 workflow:
   rules:
     - if: $CI_COMMIT_TAG =~ $ATOM_CI_RC_TAG
+    # As in atom-ci-production-deploy: without a production target a stable tag gets no pipeline.
+    - if: $CI_COMMIT_TAG =~ $ATOM_CI_STABLE_TAG
+      exists: [vendor/deploytargets/*/docker_host]
     - if: $CI_COMMIT_TAG
       when: never
     - when: always
@@ -199,3 +211,18 @@ atom-ci-promote:
   resource_group: atom-ci-promote # One promotion of the project at a time.
   script:
     - .atom-ci/ci/bin/promote
+
+# --- the production deploy, on a stable tag only ---
+
+# By hand, and not allowed to fail: it is the line's only job in its pipeline, which stays blocked until someone starts
+# it and is red when the deploy fails.
+atom-ci-production-deploy:
+  extends: .atom-ci-release-job
+  stage: deploy
+  rules:
+    - if: $CI_COMMIT_TAG =~ $ATOM_CI_STABLE_TAG
+      exists: [vendor/deploytargets/*/docker_host]
+      when: manual
+  resource_group: atom-ci-production # Two deploys of an app never run at the same time.
+  script:
+    - .atom-ci/ci/bin/production-deploy

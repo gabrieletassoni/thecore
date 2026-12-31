@@ -6,8 +6,8 @@ require "yaml"
 # files merged in order, `extends` and `!reference` resolved, `workflow` and each job's `rules`
 # evaluated with the pipeline's variables. #jobs is what exists in it, name => the job with the
 # `when` its rule gave; empty when the workflow makes no pipeline or, as on GitLab, when only .pre and
-# .post jobs are left. Knows only the rules the line uses: `if` with ==, !=, =~, && and ||, `when`,
-# `allow_failure`.
+# .post jobs are left. Knows only the rules the line uses: `if` with ==, !=, =~, && and ||, `exists`,
+# `when`, `allow_failure`.
 class GitlabPipeline
   Reference = Struct.new(:path)
 
@@ -15,11 +15,12 @@ class GitlabPipeline
   GLOBAL = %w[include variables stages workflow default image cache].freeze
 
   # files: names in ci/gitlab; host: YAML of the host's own file, merged last; variables: the
-  # pipeline's predefined ones.
-  def initialize(files, variables, host: "{}")
+  # pipeline's predefined ones; repository: the paths of the files in the app's repository.
+  def initialize(files, variables, host: "{}", repository: [])
     sources = files.map { |file| File.read(File.join(LINE, file)) } + [host]
     @config = sources.map { |yaml| load(yaml) }.reduce { |a, b| deep_merge(a, b) }
     @variables = @config.fetch("variables", {}).merge(variables)
+    @repository = repository
   end
 
   def jobs
@@ -108,7 +109,15 @@ class GitlabPipeline
     body.merge("when" => rule["when"] || body["when"] || "on_success").merge(rule.slice("allow_failure"))
   end
 
-  def matching(list) = list.find { |rule| rule["if"].nil? || true?(rule["if"]) }
+  def matching(list)
+    list.find { |rule| (rule["if"].nil? || true?(rule["if"])) && (rule["exists"].nil? || exists?(rule["exists"])) }
+  end
+
+  # With the flags of GitLab's own Rules::Rule::Clause::Exists.
+  def exists?(globs)
+    flags = File::FNM_PATHNAME | File::FNM_DOTMATCH | File::FNM_EXTGLOB
+    globs.any? { |glob| @repository.any? { |path| File.fnmatch?(glob, path, flags) } }
+  end
 
   def true?(expression)
     expression.split("||").any? { |any| any.split("&&").all? { |part| holds?(part.strip) } }
