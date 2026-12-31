@@ -1,0 +1,76 @@
+# ATOM CI line atom-ci/v3, GitLab: the release candidates of a host app (thecore#69, spec thecore#68).
+#
+# A host's .gitlab-ci.yml includes ci/versions.yml and this file from the same ref, next to the
+# line's checks, whose files bring the jobs a candidate runs:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-test.yml
+#     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-release.yml
+#
+# and has no `workflow:` of its own: the one below decides which tags get a pipeline, and a host's
+# `workflow: rules:` would replace it. What else the host provides: README "Host apps: release
+# candidates".
+#
+#   Tag                                   Pipeline
+#   X.Y.Z-rc.N                            atom-ci-release-tag, then every check
+#   meant as a candidate, but malformed   atom-ci-release-tag says how to write it; the checks are skipped
+#   any other, X.Y.Z included             none
+#
+#   atom-ci-release-tag  ci/bin/release-tag: the tag is X.Y.Z-rc.N, its commit is on release/3, the
+#                        version file says X.Y.Z and X.Y.Z is not released yet. In stage .pre, and
+#                        the line's checks need it, so nothing starts before it is green.
+#
+# A candidate is the `release` moment (ci/scripts/moment.rb): what blocks a push to release/3 blocks it.
+
+variables:
+  # A tag meant as a release candidate: a number, then "rc" as a word of its own, in any case. Looser than the right
+  # form on purpose (ci/scripts/rc_tag.rb): a mistyped tag must get the validation's message, not
+  # silence. The rules of the line's other host files read it, and are never true without this file.
+  ATOM_CI_RC_TAG: '/\d[._+-]?rc([\dv._-]|$)/i'
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG =~ $ATOM_CI_RC_TAG
+    - if: $CI_COMMIT_TAG
+      when: never
+    - when: always
+
+# For the host's own jobs that a candidate must run too, before their other rules:
+#   rules:
+#     - !reference [.atom-ci-release-candidate, rules]
+#     - if: $CI_COMMIT_BRANCH
+.atom-ci-release-candidate:
+  rules:
+    - if: $CI_COMMIT_TAG =~ $ATOM_CI_RC_TAG
+
+# GitLab makes no pipeline of .pre jobs only: the checks of host-security.yml and host-test.yml are in
+# a malformed tag's pipeline too, and this job's failure skips them.
+atom-ci-release-tag:
+  stage: .pre
+  image: $ATOM_CI_JOB_IMAGE
+  rules: !reference [.atom-ci-release-candidate, rules]
+  cache: []
+  # One automatic retry on infrastructure failures only (thecore ADR 0018 "Timing").
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - runner_external_dependency_failure
+      - api_failure
+      - scheduler_failure
+      - stuck_pending_with_matching_runners
+      - server_timeout_running
+  # The line's scripts at the ref this file was included from (read from the host's include line).
+  before_script:
+    - |
+      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/gabrieletassoni/thecore/(.+)/ci/gitlab/host-release\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
+      if [ -z "$ref" ]; then echo "No ci/gitlab/host-release.yml include found in ${CI_CONFIG_PATH:-.gitlab-ci.yml}"; exit 1; fi
+      echo "ATOM CI line ref: $ref"
+      rm -rf .atom-ci
+      git init --quiet .atom-ci
+      git -C .atom-ci fetch --quiet --depth 1 https://github.com/gabrieletassoni/thecore.git "$ref"
+      git -C .atom-ci checkout --quiet FETCH_HEAD
+  script:
+    - .atom-ci/ci/bin/release-tag

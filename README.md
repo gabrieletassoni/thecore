@@ -8,6 +8,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `.github/workflows/atom-ci.yml` | Reusable GitHub workflow: `versions` → `lint` + `test` + `sbom` + `security` + `practices` + `pins`, `sbom` → `licences` → `publish`; nightly `nightly-security-reports` |
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus Secret Detection (blocking), report-only SAST and `atom-ci-security-summary` |
 | `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
+| `ci/gitlab/host-release.yml`, `ci/bin/release-tag`, `ci/scripts/{release_tag,rc_tag}.rb` | Release candidates of a host app (GitLab only, thecore#69): `atom-ci-release-tag` validates the tag `X.Y.Z-rc.N`, then the host's checks run, see "Host apps: release candidates" |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -15,6 +16,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/sbom`, `ci/scripts/sbom_writer.rb`, `ci/bin/sbom-verify`, `ci/bin/sbom-subject` | Gem SBOM (CycloneDX JSON 1.7, ADR 0016) of an ATOM or a host app, and the publish gate on it |
 | `ci/bin/github-release` | GitHub release evidence (ADR 0016): `draft` before the gem push (SBOM, `.sha256`, JUnit report, Security reports), `publish` after it, `finish` for a draft left behind a pushed tag |
 | `ci/bin/gitlab-release`, `ci/scripts/gitlab_release.rb` | GitLab release evidence (ADR 0016): SBOM, `.sha256`, JUnit report and Security reports into the Generic package registry, and the GitLab Release linking them |
+| `ci/scripts/gitlab_api.rb` | GitLab's REST API for the release commands: token, retries |
 | `ci/bin/licences`, `ci/scripts/licence_checker.rb`, `ci/licences.yml` | Licence gate on the SBOM (ADR 0015): the job, the checker, the shared allowlist and Licence clarifications |
 | `ci/coverage/start.rb`, `ci/scripts/coverage_floor.rb` | SimpleCov line + branch, per-ATOM floor in `.coverage-floor.yml` |
 | `ci/bin/host-test`, `ci/bin/coverage-floor-base`, `ci/gitlab/host-test.yml`, `.github/workflows/host-test.yml` | Test job of a host app (thecore#55): the same SimpleCov setup, a required floor in `.coverage-floor.yml` that is never lowered, see "Host apps: test job and coverage floor" |
@@ -131,6 +133,7 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 | --- | --- | --- | --- |
 | Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, pins, licences |
 | Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, pins, licences, then publish only if all are green |
+| Release candidate, host app | none | tag `X.Y.Z-rc.N`, with `ci/gitlab/host-release.yml` | `atom-ci-release-tag`, then the host's checks: what blocks a push to `release/3` blocks the candidate |
 | Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, pins, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
@@ -156,7 +159,7 @@ jobs:
     uses: gabrieletassoni/thecore/.github/workflows/host-test.yml@atom-ci/v3
 ```
 
-`ci/bin/host-test` (`atom-ci-host-test` on GitLab, stage `test`, every branch pipeline; job `test`
+`ci/bin/host-test` (`atom-ci-host-test` on GitLab, stage `test`, every branch pipeline and a release candidate's; job `test`
 of the GitHub workflow) runs `bin/rails db:prepare` and `bin/rails test` on the line's Postgres
 (`PG*` variables, so the host's `config/database.yml` test entry reads them, and no
 `DATABASE_URL`), with SimpleCov added on top of the host's Gemfile (`Gemfile.atom-ci`, its lock
@@ -177,6 +180,7 @@ The base commit (`ci/bin/coverage-floor-base`, fetched when the shallow checkout
 | GitHub pull request | the pull request's base |
 | Push to the default branch | the commit before the push |
 | Default branch without a push (schedule, started by hand) | the parent commit |
+| Release candidate's tag (GitLab) | the last stable version (the highest tag `X.Y.Z`); the parent commit when there is none or it has no floor |
 | Any other branch, both platforms (GitLab has no merge request pipeline here) | the merge base with the default branch |
 
 On a branch the base is where it left the default branch, or last merged it, so a lowered floor is red
@@ -193,6 +197,61 @@ Adoption is one change to the line (this job), then one sweep across host apps: 
 the file (or calls the workflow), drops its own test job (a GitLab `build` with its own `needs` lists
 `atom-ci-host-test` instead), runs the job once and commits `.coverage-floor.yml` with the values it
 printed. New host apps get it from the generators from their first commit.
+
+## Host apps: release candidates (GitLab, thecore#69)
+
+A Maintainer starts a release candidate (rc) of a host app by creating the tag `X.Y.Z-rc.N` on
+`release/3`. With the line's release file its pipeline validates the tag first, then runs every check
+again. The steps for a person are in the Workspace guide, "Releasing a host app". Building the image,
+the test deploy and the promotion to stable are not in this file yet (spec thecore#68).
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-test.yml
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-release.yml
+```
+
+| Tag | Pipeline |
+| --- | --- |
+| `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks |
+| meant as a candidate but malformed (`3.4.0-rc1`, `v3.4.0-rc.1`: a number, then "rc" as a word of its own) | `atom-ci-release-tag` is red, the checks are skipped |
+| any other, a stable `X.Y.Z` included | none |
+
+`atom-ci-release-tag` (`ci/bin/release-tag`, stage `.pre`) refuses the tag, with the remedy and the
+guide's page, when it is not exactly `X.Y.Z-rc.N`, its commit is not on `release/3`, the version file
+says another version, or the tag `X.Y.Z` already exists. A tag in the right form gets every other reason at once. When GitLab
+does not answer it is red too, and says that the tag was not checked. It reads GitLab with the job's
+own token, which can list a commit's branches from GitLab 19.4 on.
+
+What the host app provides:
+
+- the four includes above, from the same ref. The checks a candidate runs come from the other files:
+  with the release file alone GitLab makes no pipeline;
+- **no `workflow:` of its own.** The file brings the one that gives candidates a pipeline and no other
+  tag. A host's `workflow: rules:` replaces it, and the usual "never on tags" there means that a
+  candidate runs nothing;
+- the version `X.Y.Z` in the file `version`, or in the one the global variable
+  `ATOM_CI_SBOM_APP_VERSION_FILE` names;
+- in each check of its own that a candidate must run too (`sbom`, `licences`, rubocop), the shared rule
+  before the others. A job with its own `needs` also lists the validation as optional, or it starts
+  without waiting:
+
+  ```yaml
+  sbom:
+    needs:
+      - job: atom-ci-release-tag
+        optional: true
+    rules:
+      - !reference [.atom-ci-release-candidate, rules]
+      - if: $CI_COMMIT_BRANCH
+  ```
+
+- a rule or an `only:` on each of its other jobs: a job without either runs on a candidate's tag too.
+
+On a candidate a red `secret_detection` skips `atom-ci-security-summary`: file and line are in that
+job's artifact. A host app that does not include the file runs nothing on tags, as before.
 
 ## Gem SBOM
 
@@ -357,7 +416,7 @@ and Secret Detection (blocking) templates (the host drops its own includes of th
 Nothing else: the host keeps its `sbom`, `licences`, build, release and deploy jobs, and its tests
 run in `atom-ci-host-test` (see "Host apps: test job and coverage floor"). The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
-the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection`. Release is any push to `release/3` (`ci/scripts/moment.rb`), not only a version change:
+the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection`. Release is any push to `release/3`, or a release candidate (`ci/scripts/moment.rb`), not only a version change:
 an open advisory blocks every push to `release/3` until fixed or accepted in `.bundler-audit.yml`.
 `bundle lock` resolves against the host's gem servers: the `BUNDLE_*` credentials its build uses
 must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and
@@ -731,6 +790,10 @@ Checker: `ruby ci/scripts/licence_checker.rb --sbom FILE --policy ci/licences.ym
 `--report-only`), 1 violations, 2 usage error or malformed input (SBOM, expression, exceptions file).
 
 ## Changing the line
+
+Tests of the commands that call GitLab or a registry run them from the command line against the fakes in
+`ci/test/support/` (`fake_gitlab.rb`, `fake_registry.rb`); `gitlab_pipeline.rb` there answers which jobs a
+pipeline has, and which run, for a host that includes some of the line's GitLab files.
 
 On a work branch `atom-ci/v3-wip-<topic>`: point a canary's caller (thecore_settings on GitHub,
 thecore-example-overrides on GitLab) at it, get both green, then merge. The caller's ref is followed by

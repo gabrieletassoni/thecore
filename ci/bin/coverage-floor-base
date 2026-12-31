@@ -6,6 +6,9 @@
 #   - a GitHub pull request: its base (ATOM_CI_FLOOR_BASE, set by the workflow; wins when set);
 #   - the default branch: the commit before the push (CI_COMMIT_BEFORE_SHA, or ATOM_CI_BEFORE_SHA on
 #     GitHub); without a push (a schedule, a run started by hand) HEAD's first parent;
+#   - a tag (GitLab, a release candidate): the last stable version, the highest tag X.Y.Z on origin, so
+#     a floor lowered anywhere since that release is red; HEAD's first parent when there is none, or
+#     it has no floor file;
 #   - any other branch: the merge base of HEAD and the default branch, so a floor lowered on the
 #     branch is red at every push, not only at the one that lowers it. Needs the whole history: a
 #     shallow checkout is completed, since a cut one could name an older base.
@@ -36,6 +39,18 @@ commit_of() {
 # HEAD's first parent as the commit records it: a shallow checkout hides it from `HEAD^`.
 first_parent() { git cat-file commit HEAD | awk '/^$/ { exit } /^parent / { print $2; exit }'; }
 
+# The commit of the highest stable tag, when it has a floor file; nothing otherwise. A list of tags or
+# a tag that can't be read ends the job: that is not "no stable version".
+last_stable() {
+  local tags tag sha
+  tags="$(git ls-remote --tags --refs origin)" || return 2
+  tag="$(sed -nE 's#.*refs/tags/([0-9]+\.[0-9]+\.[0-9]+)$#\1#p' <<< "$tags" | sort -V | tail -n 1)"
+  [ -n "$tag" ] || return 0
+  git fetch --quiet --depth 1 origin "refs/tags/$tag" || return 2
+  sha="$(git rev-parse 'FETCH_HEAD^{commit}')" || return 2
+  if git cat-file -e "$sha:.coverage-floor.yml" 2>/dev/null; then echo "$tag $sha"; fi
+}
+
 merge_base_with() {
   local depth=()
   if [ "$(git rev-parse --is-shallow-repository)" = true ]; then depth=(--unshallow); fi
@@ -47,10 +62,19 @@ merge_base_with() {
 branch="${CI_COMMIT_BRANCH:-}"
 if [ -z "$branch" ] && [ "${GITHUB_REF_TYPE:-}" = branch ]; then branch="${GITHUB_REF_NAME:-}"; fi
 default_branch="${ATOM_CI_DEFAULT_BRANCH:-${CI_DEFAULT_BRANCH:-}}"
+if [ -n "${CI_COMMIT_TAG:-}" ]; then branch="$default_branch"; fi
 before="${ATOM_CI_BEFORE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
 if [[ "$before" =~ ^0+$ ]]; then before=""; fi
 
-if [ -n "${ATOM_CI_FLOOR_BASE:-}" ]; then
+stable=""
+if [ -n "${CI_COMMIT_TAG:-}" ]; then
+  stable="$(last_stable)" || no_base "the last stable version can't be read from origin"
+fi
+
+if [ -n "$stable" ]; then
+  what="the last stable version, ${stable% *}"
+  commit="${stable#* }"
+elif [ -n "${ATOM_CI_FLOOR_BASE:-}" ]; then
   what="the pull request's base"
   commit="$(commit_of "$ATOM_CI_FLOOR_BASE")" || no_base "$what $ATOM_CI_FLOOR_BASE can't be fetched"
 elif [ -z "$default_branch" ]; then

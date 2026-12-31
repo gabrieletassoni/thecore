@@ -9,8 +9,8 @@
 #     - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-test.yml
 #
 # and commits .coverage-floor.yml (`line:` and `branch:` percentages) set to the coverage measured
-# when it adopts the job. Job (every branch pipeline, never on tags, stage `test` before the host's
-# `build`):
+# when it adopts the job. Job (every branch pipeline, stage `test` before the host's `build`; on tags
+# only a release candidate's, after its validation, for a host that includes ci/gitlab/host-release.yml):
 #
 #   atom-ci-host-test  ci/bin/host-test: `bin/rails test` on the line's Postgres with SimpleCov
 #                      line + branch (ci/coverage/start.rb); red when the suite fails, when coverage
@@ -37,8 +37,11 @@ atom-ci-host-test:
   extends: .atom-ci-host-test-retry
   image: $ATOM_CI_JOB_IMAGE
   stage: test
-  needs: []
+  needs:
+    - job: atom-ci-release-tag
+      optional: true
   rules:
+    - if: $ATOM_CI_RC_TAG && $CI_COMMIT_TAG =~ $ATOM_CI_RC_TAG
     - if: $CI_COMMIT_TAG
       when: never
     - if: $CI_COMMIT_BRANCH

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# First job of a host app's release candidate (thecore#69, ci/gitlab/host-release.yml): checks the tag
+# of the pipeline (X.Y.Z-rc.N, on release/3, same version as the version file, not yet stable) and
+# says what is wrong and how to fix it. Environment and exit statuses: ci/scripts/release_tag.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/release_tag.rb" "$@"

@@ -39,14 +39,12 @@
 # Exit 0 done, 1 GitLab refused or a file is missing, 2 usage error.
 require "digest"
 require "json"
-require "net/http"
 require "open3"
 require "optparse"
-require "uri"
+require_relative "gitlab_api"
 
 class GitlabRelease
-  class Failure < StandardError; end
-  class Retryable < StandardError; end
+  Failure = GitlabApi::Failure
 
   DEFAULT_DESCRIPTION = "Lint, test suite and SBOM green on the ATOM CI line atom-ci/v3."
 
@@ -65,8 +63,7 @@ class GitlabRelease
     @report_checksums = report_checksums
     @env = env
     @out = out
-    @api = env.fetch("CI_API_V4_URL") { raise Failure, "CI_API_V4_URL is not set" }.chomp("/")
-    @project = env.fetch("CI_PROJECT_ID") { raise Failure, "CI_PROJECT_ID is not set" }
+    @api = GitlabApi.new(env)
   end
 
   def dry_run? = !@env.fetch("ATOM_CI_PUBLISH_DRY_RUN", "").empty?
@@ -150,7 +147,9 @@ class GitlabRelease
 
   def package(base) = dry_run? ? "#{base}-dry-run" : base
 
-  def project_url = "#{@api}/projects/#{URI.encode_www_form_component(@project)}"
+  def project_url = @api.project_url
+
+  def request(...) = @api.request(...)
 
   def package_url(pkg, file) = "#{project_url}/packages/generic/#{pkg}/#{tag}/#{file}"
 
@@ -181,38 +180,6 @@ class GitlabRelease
   end
 
   def json_header = { "Content-Type" => "application/json" }
-
-  def auth_header
-    token = @env.fetch("ATOM_CI_GITLAB_TOKEN", "")
-    return { "PRIVATE-TOKEN" => token } unless token.empty?
-
-    job_token = @env.fetch("CI_JOB_TOKEN", "")
-    raise Failure, "Neither CI_JOB_TOKEN nor ATOM_CI_GITLAB_TOKEN is set" if job_token.empty?
-
-    { "JOB-TOKEN" => job_token }
-  end
-
-  def request(klass, url, body = nil, headers = {}, attempts: 3, redirects: 3)
-    uri = URI(url)
-    req = klass.new(uri)
-    auth_header.merge(headers).each { |k, v| req[k] = v }
-    req.body = body if body
-    response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: 30, read_timeout: 120) do |http|
-      http.request(req)
-    end
-    # A package file download may redirect to object storage, which must not get the token.
-    if response.is_a?(Net::HTTPRedirection) && klass == Net::HTTP::Get && redirects.positive?
-      return Net::HTTP.get_response(URI(response["location"]))
-    end
-    raise Retryable, "HTTP #{response.code}" if response.is_a?(Net::HTTPServerError) && attempts > 1
-
-    response
-  rescue Retryable, SystemCallError, Net::OpenTimeout, Net::ReadTimeout, IOError
-    raise if (attempts -= 1) < 1
-
-    sleep(@env.fetch("ATOM_CI_RETRY_SLEEP", "5").to_f)
-    retry
-  end
 end
 
 if $PROGRAM_NAME == __FILE__

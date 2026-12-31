@@ -3,11 +3,12 @@
 # CI moment of the ATOM CI line, the same answer on GitHub Actions and GitLab CI:
 #
 #   nightly  a scheduled pipeline (GitHub `schedule` event, GitLab pipeline schedule);
-#   release  a push to release/3;
+#   release  a push to release/3, or a host app's release candidate (GitLab, a tag X.Y.Z-rc.N),
+#            however its pipeline started;
 #   push     anything else (push to another branch, pull request, manual run).
 #
 #   ruby moment.rb   -> prints the moment; exits 2 outside both CIs rather than guess.
-RELEASE_BRANCH = "release/3"
+require_relative "rc_tag"
 
 moment =
   if ENV["GITHUB_ACTIONS"] == "true"
@@ -18,7 +19,8 @@ moment =
     end
   elsif ENV["GITLAB_CI"] == "true"
     source = ENV.fetch("CI_PIPELINE_SOURCE", "")
-    if source == "schedule" then "nightly"
+    if ENV.fetch("CI_COMMIT_TAG", "").match?(RC_TAG) then "release"
+    elsif source == "schedule" then "nightly"
     elsif source == "push" && ENV["CI_COMMIT_BRANCH"] == RELEASE_BRANCH then "release"
     else "push"
     end

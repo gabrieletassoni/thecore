@@ -176,6 +176,7 @@ secret_detection:
       if [ ! -s "$report" ]; then echo "The scanner wrote no $report: nothing was checked."; exit 1; fi
       if tr -d ' \n\t' < "$report" | grep -qF '"vulnerabilities":[]'; then echo "No secrets found."; exit 0; fi
       echo "Secrets found: file and line are in the log of the job atom-ci-security-summary."
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then echo "On a tag that job is skipped: they are in this job's artifact $report."; fi
       echo "A real one: replace it where it is used (it stays in the git history), then take it out of the file."
       echo "A false positive: end its line with a comment 'gitleaks:allow' and the reason."
       exit 1

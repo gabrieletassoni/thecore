@@ -15,7 +15,7 @@ class CoverageFloorBaseTest < Minitest::Test
 
   SCRIPT = File.expand_path("../bin/coverage-floor-base", __dir__)
   ZEROS = "0" * 40
-  CI_VARIABLES = %w[ATOM_CI_FLOOR_BASE ATOM_CI_BEFORE_SHA ATOM_CI_DEFAULT_BRANCH CI_COMMIT_BEFORE_SHA CI_COMMIT_BRANCH
+  CI_VARIABLES = %w[ATOM_CI_FLOOR_BASE ATOM_CI_BEFORE_SHA ATOM_CI_DEFAULT_BRANCH CI_COMMIT_BEFORE_SHA CI_COMMIT_BRANCH CI_COMMIT_TAG
                     CI_DEFAULT_BRANCH CI_MERGE_REQUEST_DIFF_BASE_SHA GITHUB_REF_NAME GITHUB_REF_TYPE].freeze
 
   def setup
@@ -120,6 +120,44 @@ class CoverageFloorBaseTest < Minitest::Test
     assert_equal 0, code, @stdout + @stderr
     refute_path_exists @out
     assert_includes @stdout, "no .coverage-floor.yml"
+  end
+
+  # --- a release candidate's tag (GitLab) ---
+
+  # Its commit is on the default branch, so the merge base would be the commit itself and no lowered
+  # floor would ever be red.
+  def candidate = gitlab(nil).merge("CI_COMMIT_TAG" => "3.4.0-rc.1")
+
+  def stable(name, commit)
+    git(work, "tag", "-a", name, "-m", name, commit)
+    git(work, "push", "--quiet", origin, "refs/tags/#{name}")
+  end
+
+  def test_a_candidate_of_a_repo_without_a_stable_version_compares_with_the_parent
+    stable("3.4.0-rc.1", @second)
+
+    assert_base "line: 80\nbranch: 60\n", @first, run_base(candidate)
+  end
+
+  # One push can bring many commits: the parent may already have the lowered floor.
+  def test_a_candidate_compares_with_the_last_stable_version
+    stable("3.9.0", @first)
+    stable("3.10.0", @second)
+    push_floor("line: 50\nbranch: 60\n")
+    push_floor("line: 50\nbranch: 60\n")
+
+    assert_base "line: 82\nbranch: 60\n", @second, run_base(candidate)
+    assert_includes @stdout, "3.10.0"
+  end
+
+  # The floor was adopted after that release.
+  def test_a_stable_version_without_a_floor_leaves_the_parent
+    without = push_floor(nil)
+    stable("3.3.0", without)
+    parent = push_floor("line: 70\nbranch: 60\n")
+    push_floor("line: 60\nbranch: 60\n")
+
+    assert_base "line: 70\nbranch: 60\n", parent, run_base(candidate)
   end
 
   # --- any other branch ---

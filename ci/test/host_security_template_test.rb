@@ -82,7 +82,9 @@ class HostSecurityTemplateTest < Minitest::Test
 
   def reference?(value) = value.is_a?(Array) && value.size == 2 && value.all?(String) && value[0].start_with?(".")
 
-  def runs_on_tags?(name) = rules(name).first != { "if" => "$CI_COMMIT_TAG", "when" => "never" }
+  # The checks wait only for a release candidate's validation; the jobs of each pipeline, tags
+  # included: ci/test/host_release_template_test.rb.
+  VALIDATION = [{ "job" => "atom-ci-release-tag", "optional" => true }].freeze
 
   # A host runs it before its build stage (the image), so a blocking finding stops the image.
   def test_the_security_job_runs_the_line_check_before_the_image_and_keeps_its_reports
@@ -90,9 +92,8 @@ class HostSecurityTemplateTest < Minitest::Test
 
     assert_equal [".atom-ci/ci/bin/security"], security["script"]
     assert_equal "test", security["stage"]
-    assert_equal [], security["needs"]
+    assert_equal VALIDATION, security["needs"]
     refute security.fetch("allow_failure", false)
-    refute runs_on_tags?("atom-ci-security")
     assert_equal "always", security.dig("artifacts", "when")
     assert_equal ["security-reports/"], security.dig("artifacts", "paths")
   end
@@ -102,8 +103,7 @@ class HostSecurityTemplateTest < Minitest::Test
     { "semgrep-sast" => true, "secret_detection" => false }.each do |name, allow_failure|
       scanner = job(name)
 
-      assert_equal ["test", [], allow_failure], [scanner["stage"], scanner["needs"], scanner["allow_failure"]], name
-      refute runs_on_tags?(name), name
+      assert_equal ["test", VALIDATION, allow_failure], [scanner["stage"], scanner["needs"], scanner["allow_failure"]], name
     end
     sast_excluded = job("semgrep-sast").dig("variables", "SAST_EXCLUDED_PATHS").split(/,\s*/)
     secrets_excluded = job("secret_detection").dig("variables", "SECRET_DETECTION_EXCLUDED_PATHS").split(/,\s*/)

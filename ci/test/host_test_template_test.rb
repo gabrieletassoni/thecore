@@ -61,9 +61,8 @@ class HostTestGitlabTemplateTest < Minitest::Test
     test = job("atom-ci-host-test")
 
     assert_equal [".atom-ci/ci/bin/host-test"], test["script"]
-    assert_equal ["test", []], test.values_at("stage", "needs")
+    assert_equal ["test", [{ "job" => "atom-ci-release-tag", "optional" => true }]], test.values_at("stage", "needs")
     refute test.fetch("allow_failure", false)
-    assert_equal({ "if" => "$CI_COMMIT_TAG", "when" => "never" }, test["rules"].first)
     assert_equal "$ATOM_CI_POSTGRES_IMAGE", test.fetch("services").first.fetch("name")
     assert_equal %w[db test], test["variables"].values_at("PGHOST", "RAILS_ENV")
     assert_equal "/^Line coverage: (\\d+\\.\\d+)%/", test["coverage"]
