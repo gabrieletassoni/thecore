@@ -6,71 +6,9 @@ require "minitest/autorun"
 require "digest"
 require "json"
 require "open3"
-require "socket"
 require "tmpdir"
 require "fileutils"
-
-class FakeGitlab
-  attr_reader :requests, :packages, :releases
-  attr_accessor :refuse_duplicates
-
-  def initialize
-    @server = TCPServer.new("127.0.0.1", 0)
-    @requests = []
-    @packages = {} # "pkg/version/file" => body
-    @releases = {} # tag => release hash
-    @thread = Thread.new { loop { serve(@server.accept) } }
-  end
-
-  def url = "http://127.0.0.1:#{@server.addr[1]}/api/v4"
-
-  def stop
-    @thread.kill
-    @server.close
-  end
-
-  private
-
-  def serve(client)
-    method, path = client.gets.split
-    headers = {}
-    while (line = client.gets) && line != "\r\n"
-      key, value = line.split(": ", 2)
-      headers[key.downcase] = value.strip
-    end
-    body = headers["content-length"] ? client.read(headers["content-length"].to_i) : ""
-    @requests << { method: method, path: path, headers: headers, body: body }
-    status, payload = route(method, path, body)
-    client.write("HTTP/1.1 #{status} X\r\nContent-Length: #{payload.bytesize}\r\nConnection: close\r\n\r\n#{payload}")
-  ensure
-    client.close
-  end
-
-  def route(method, path, body)
-    case [method, path]
-    in ["PUT", %r{/packages/generic/(.+)$}]
-      key = Regexp.last_match(1)
-      return [403, '{"message":"Duplicate package is not allowed"}'] if refuse_duplicates && @packages.key?(key)
-
-      @packages[key] = body
-      [201, '{"message":"201 Created"}']
-    in ["GET", %r{/packages/generic/(.+)$}]
-      @packages.key?(Regexp.last_match(1)) ? [200, @packages[Regexp.last_match(1)]] : [404, "{}"]
-    in ["GET", %r{/releases/([^/]+)$}]
-      release = @releases[Regexp.last_match(1)]
-      release ? [200, JSON.generate(release)] : [404, '{"message":"404 Not Found"}']
-    in ["POST", %r{/releases$}]
-      release = JSON.parse(body)
-      @releases[release["tag_name"]] = release
-      [201, JSON.generate(release)]
-    in ["POST", %r{/releases/([^/]+)/assets/links$}]
-      @releases[Regexp.last_match(1)]["assets"]["links"] << JSON.parse(body)
-      [201, body]
-    else
-      [404, "{}"]
-    end
-  end
-end
+require_relative "support/fake_gitlab"
 
 class GitlabReleaseTest < Minitest::Test
   SCRIPT = File.expand_path("../bin/gitlab-release", __dir__)
