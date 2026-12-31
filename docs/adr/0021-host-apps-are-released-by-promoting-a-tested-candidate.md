@@ -10,6 +10,7 @@ Merging a new version of a host app built its image, deployed it and created the
   2. **evidence**: the files are copied to `X.Y.Z`, not generated again. A file with the candidate's tag in its name (the image SBOM) takes the stable name and gets a `.sha256` that names it, which is where the Installation SBOM looks for it (ADR 0016);
   3. **tag and Release**, in one call. The Release records the candidate, the digest, the ticket and who started the job. It is last, so its presence means that all the rest is in place.
 - **Nothing is overwritten.** Everything is checked before the first step. A step already done with the same content is skipped, and other content stops the job. An interrupted promotion is therefore finished by starting it again, and a finished one is left as it is.
+- **The tested image, proven.** A tag in the registry can be pushed again. The image SBOM, written right after the build and stored with the evidence, records the image's digest, and the job refuses a candidate whose digest in the registry is another one.
 - **Only the highest candidate** of a version higher than the last stable one, with every blocking job and the test deploy green, can be promoted. The ticket is recorded and never looked up, because each Workspace has its own tracker.
 - **The ticket is a variable of the manual job** (`TICKET`), not a GitLab job input. Job inputs need GitLab 18.10 and Runner 18.9, and their value is pasted into the script, where a variable is only data.
 - **Who may promote.** Only Maintainers can create the tags `*` and `*-rc.*`, and GitLab then limits the manual jobs of those pipelines to them.
@@ -34,6 +35,7 @@ With the group token, a stable tag made by hand is possible but harmless. It pub
 - **The job's own token for the tag and the Release**: it acts as the person who started the job, so the tag would be a person's and could not be told from one made by hand.
 - **Rebuild the image from the stable tag**: the customer would get an image that nobody tested.
 - **`docker pull`, `tag` and `push`**: it moves every layer and needs a Docker daemon. The registry API moves only the manifest.
+- **Refuse every stable tag that has no Release yet**: GitLab creates the tag before the Release, so an interrupted promotion can leave exactly that, and it would never finish. A tag on the candidate's own commit is therefore taken as the promotion's, a tag on another commit is refused.
 - **Generate the evidence again for the stable version**: other timestamps and a newer vulnerability database, so it would describe a different moment from the one that was tested.
 - **Ask a tracker whether the OK is there**: the line is public and shared by Workspaces with different trackers.
 

@@ -112,7 +112,7 @@ The orphan branch `atom-ci/v3` holds the **ATOM CI line** (ADR 0011 and its amen
 
 ### Thecore Applications (described in docs)
 
-- **App CI**, written by the App template for the app's forge (GitHub or GitLab): test, lint, security, practices, pins, SBOM and the blocking licence gate, from the ATOM CI line's scripts. It builds and deploys nothing: the build (`app-compile.sh`) and deploy (`docker-deploy.sh`, reading the committed `vendor/deploytargets/`) jobs are added when the app's deployment is set up. `docs/GUIDE.md` §6
+- **App CI**, written by the App template for the app's forge (GitHub or GitLab): test, lint, security, practices, pins, SBOM and the blocking licence gate, from the ATOM CI line's scripts. It builds and deploys nothing: the build (`app-compile.sh`) and deploy (`docker-deploy.sh`, reading the committed `vendor/deploytargets/`) jobs are added when the app's deployment is set up. On GitLab an app can instead include the line's `ci/gitlab/host-release.yml`, which brings the release candidate, its test deploy and the promotion to stable (ADR 0021). `docs/GUIDE.md` §6
 - **ATOM CI**: a thin caller of `atom-ci/v3`, written by `thecore:atom` for the ATOM's forge: lint, Dummy app tests on PostgreSQL, SBOM, security, practices, pins and licence gate at push/PR, release and nightly; publish only when every job is green. Adoption steps for an existing ATOM in `docs/GUIDE.md` §4.2.3
 
 ## External Resources
