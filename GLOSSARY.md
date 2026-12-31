@@ -76,9 +76,25 @@ _Avoid_: soft dependency, plugin hook, conditional feature
 For one vulnerability in one product, the time from the day our own checks first detect it (nightly, platform alert, image scan) to the publication of the first release of that product whose Security report no longer contains it. Measured per product and per severity; an expiring ignore does not end it, only a release does.
 _Avoid_: fix time, MTTR, time to remediate
 
+**Promotion**:
+The act of a Maintainer that turns the release candidate the testers accepted into the stable version, with the very image they tried and its Release evidence. See ADR 0021.
+_Avoid_: publishing, releasing by tag, rebuild
+
+**Release candidate** (rc):
+A version of a host app offered to the testers, named by its tag `X.Y.Z-rc.N`. It reaches the test server only, never a customer. See ADR 0021.
+_Avoid_: beta, pre-release, test version
+
+**Release evidence**:
+The SBOMs, test reports and Security reports produced with a release candidate and kept forever with the stable version it becomes. See ADR 0021.
+_Avoid_: release artifacts, CI reports
+
 **Security report**:
 The result of one security check (dependency audit, static analysis, secret detection, licence check, image scan), in the tool's own format. A released version's Security reports are kept forever with its SBOM and linked from its release; a nightly's are kept as job artifacts, the day's findings that feed the Finding register.
 _Avoid_: scan log, audit output, scan artifact
+
+**Testers' OK**:
+The testers' written acceptance, on the release's ticket, of one exact release candidate. An OK for `rc.1` says nothing about `rc.2`. See ADR 0021.
+_Avoid_: approval, sign-off, green light
 
 **thecore_generators**:
 The dedicated gem hosting all of thecore's Rails-native scaffolding: the generator hook for Model/Migration, the inverse-association wiring, the `thecore:check_practices` rake task (JSON output, `--fix` flag — see ADR 0004), the Root/Member/Collection Action generators, the ATOM generator (`thecore:atom`, also the `thecore-atom` executable) and the App template (invoked via `rails new -m`, not a generator). The Workspace's `add-app --new` and `add-atom --new` run the last two. See ADR 0002, 0005 and 0006.

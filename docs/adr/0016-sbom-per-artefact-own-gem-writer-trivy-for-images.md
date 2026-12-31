@@ -109,3 +109,7 @@ Decided by the user for private ticket 7589 (spec 7564): the Release of an Insta
 - The release fails when any of the three is missing; a finding in the scan never blocks it (as for every image scan above).
 - Releases published before stay as they are (`initech-v2.0.0-rc.1`, `stark-v2.0.0-rc.1`): no backfill.
 - The finding register does not read these Trivy reports: an Installation's rows start and close only by its nightly re-scan (ADR 0019, amendment of the same day), so its Patch time is the same with or without them.
+
+## Amendment 2026-12-31: a host app's evidence follows its candidate (ADR 0021)
+
+A host app that releases through the line's `ci/gitlab/host-release.yml` stores its evidence under `X.Y.Z-rc.N`, after the image is pushed and before the test deploy. The promotion copies it under `X.Y.Z`, with the image SBOM renamed to the stable version, before the stable tag and the GitLab Release. Nothing changes for whoever reads a stable version's SBOM.
