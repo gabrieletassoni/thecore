@@ -28,7 +28,14 @@ A deploy key as the only one allowed to create stable tags would have made a tag
 
 GitLab ties both the Release and the manual jobs of a tag to the right to create that tag, so the deploy key would have cost us the GitLab Release and the production deploy by hand. Do not repeat the trial unless GitLab changes that rule.
 
-With the group token, a stable tag made by hand is possible but harmless. It publishes no image, the production deploy will refuse it (thecore#72) and the nightly audit will report it (thecore#74).
+With the group token, a stable tag made by hand is possible but harmless. It publishes no image, the production deploy refuses it (below) and the nightly audit will report it (thecore#74).
+
+## The production deploy
+
+For cloud installations, the stable tag's pipeline has a manual job, `atom-ci-production-deploy` (thecore#72), only when the app has an active production target, `vendor/deploytargets/<provider>/docker_host`. It installs `backend:X.Y.Z` as published, after two checks:
+
+- **The promotion made the tag.** GitLab's tags do not say who made them. The pipeline that a tag starts does, so the job must be in that pipeline, and its user and the Release's author must be the user of `ATOM_CI_PROMOTION_TOKEN`. That token must be a group's: whoever starts a manual job can give it variables, a token of their own included.
+- **The image is the promoted one.** Its digest in the registry must be the one recorded in the Release.
 
 ## Considered options
 
@@ -37,6 +44,7 @@ With the group token, a stable tag made by hand is possible but harmless. It pub
 - **`docker pull`, `tag` and `push`**: it moves every layer and needs a Docker daemon. The registry API moves only the manifest.
 - **Refuse every stable tag that has no Release yet**: GitLab creates the tag before the Release, so an interrupted promotion can leave exactly that, and it would never finish. A tag on the candidate's own commit is therefore taken as the promotion's, a tag on another commit is refused.
 - **Generate the evidence again for the stable version**: other timestamps and a newer vulnerability database, so it would describe a different moment from the one that was tested.
+- **Read who made a tag from GitLab's events**: they are deleted after some years, and a stable version may be deployed later than that.
 - **Ask a tracker whether the OK is there**: the line is public and shared by Workspaces with different trackers.
 
 ## Consequences
@@ -44,7 +52,7 @@ With the group token, a stable tag made by hand is possible but harmless. It pub
 - **A candidate stores its evidence after its image**, not before as ADR 0016 has it: the evidence includes the image's SBOM and scan. It is stored before the test deploy, and the stable version still gets its evidence before its Release.
 - **A version can be used up without being released.** When a promotion stops after the image and a new candidate then replaces the one promoted, `X.Y.Z` keeps the first one's image. The job refuses to overwrite it, and the release needs a new version.
 - **Accepted limit**: whoever gets a CI change merged into `release/3` can use the token.
-- The token expires, as every group access token does, and has to be renewed. When it is missing or refused, the job says how to set it, and starting it again finishes the work.
+- The token expires, as every group access token does, and has to be renewed by rotating it, which keeps its user. A new token is another user: the production deploy then refuses the versions released with the old one, and a new version is needed. When it is missing or refused, the job says how to set it, and starting it again finishes the work.
 - GitHub host apps and gems are not concerned: a gem has no candidate, and is stable as soon as its version reaches `release/3`.
 - No real promotion has run yet. The pilot of the spec makes the first.
 - New terms in `GLOSSARY.md`: **Promotion**, **Release candidate**, **Release evidence**, **Testers' OK**.
