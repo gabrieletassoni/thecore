@@ -48,7 +48,10 @@ class GitlabApi
     until page.to_s.empty?
       response = request(Net::HTTP::Get, "#{project_url}#{path}#{path.include?('?') ? '&' : '?'}per_page=100&page=#{page}")
       check(response, "GET #{path}")
-      items += JSON.parse(response.body)
+      found = JSON.parse(response.body)
+      raise Failure, "GET #{path} failed: the answer is not a list" unless found.is_a?(Array) && found.all?(Hash)
+
+      items += found
       page = response["X-Next-Page"]
     end
     items

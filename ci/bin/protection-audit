@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Nightly audit of the host apps' release protections (thecore#74): the settings of their tags and of
+# release/3, and stable tags that no promotion made. Projects, token and exit statuses:
+# ci/scripts/protection_audit.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/protection_audit.rb" "$@"
