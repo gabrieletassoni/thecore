@@ -25,7 +25,7 @@ class FakeGitlab < FakeHttpServer
     @jobs = {} # pipeline id => its jobs, { "name", "status", "allow_failure" }
     @trigger_jobs = {} # the same for its trigger jobs, which GitLab lists apart
     @pipelines = {} # pipeline id => { "source", "user" => { "id", "username" }, ... }
-    @user = { "id" => 900, "username" => "group_5_bot_ab12" }
+    @user = { "id" => 900, "username" => "group_5_bot_ab12", "bot" => true }
     super
   end
 
@@ -72,7 +72,7 @@ class FakeGitlab < FakeHttpServer
       return [409, '{"message":"Release already exists"}'] if @releases.key?(release["tag_name"])
 
       @tags[release["tag_name"]] ||= release["ref"] # The ref counts only for a tag that is not there yet.
-      @releases[release["tag_name"]] = release
+      @releases[release["tag_name"]] = release.merge("author" => user)
       [201, JSON.generate(release)]
     in ["POST", %r{/releases/([^/]+)/assets/links$}]
       @releases[Regexp.last_match(1)]["assets"]["links"] << JSON.parse(body)

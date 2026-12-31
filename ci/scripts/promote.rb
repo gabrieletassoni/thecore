@@ -27,7 +27,6 @@
 # Exit 0 promoted (now or before), 1 refused or stopped, 2 not a release candidate.
 require "digest"
 require "json"
-require "openssl"
 require_relative "gitlab_api"
 require_relative "promotion"
 require_relative "rc_image"
@@ -37,23 +36,21 @@ require_relative "registry_api"
 class Promote
   Failure = GitlabApi::Failure
 
-  # Not promoted, for a reason that starting again does not change: what is wrong and how to fix it.
-  class Refusal < StandardError
-    def initialize(*reasons) = super(reasons.map { |wrong, remedy| "- #{wrong}\n  #{remedy}" }.join("\n\n"))
-  end
+  Refusal = Promotion::Refusal
 
   IMAGE = RcImage::IMAGE
   PACKAGES = %w[sbom test-reports security-reports].freeze
   Evidence = Struct.new(:package, :name, :body)
   IMAGE_SBOM = ->(version) { "image-#{IMAGE}-#{version}.cdx.json" }
 
-  def initialize(tag:, sha:, ticket:, env: ENV.to_h)
+  # env: with the promotion token as ATOM_CI_GITLAB_TOKEN.
+  def initialize(tag:, sha:, ticket:, env:)
     @tag = tag
     @version = tag[RC_TAG, 1]
     @sha = sha
     @ticket = ticket.split.join(" ")
     @env = env
-    @api = GitlabApi.new(env.merge("ATOM_CI_GITLAB_TOKEN" => env.fetch("ATOM_CI_PROMOTION_TOKEN")))
+    @api = GitlabApi.new(env)
     @registry = RegistryApi.new(env)
   end
 
@@ -186,7 +183,7 @@ class Promote
     raise Refusal, ["#{file.name} is already in the package #{file.package} #{@version} with other content, and is not overwritten.", next_version]
   end
 
-  def next_version = "Merge a new version into #{RELEASE_BRANCH}, and tag, test and promote a candidate of that one."
+  def next_version = Promotion::NEXT_VERSION
 
   # The files of the stable version, made from the candidate's.
   def evidence
@@ -263,30 +260,7 @@ if $PROGRAM_NAME == __FILE__
     warn "usage: promote (no arguments: it promotes CI_COMMIT_TAG, a release candidate X.Y.Z-rc.N; got '#{tag}')"
     exit 2
   end
-  token_help = Promotion.token_help("*-rc.*")
-  again = "Then start this job again: it goes on from where it stopped."
-  guide = "Guide: #{RELEASE_GUIDE}"
-  begin
-    token = ENV.fetch("ATOM_CI_PROMOTION_TOKEN", "").strip
-    if token.empty?
-      warn "#{tag} is not promoted: ATOM_CI_PROMOTION_TOKEN is not set.", token_help, "Ask an Owner of the group to set it. #{again}", guide
-      exit 1
-    end
-    Promote.new(tag: tag, sha: ENV.fetch("CI_COMMIT_SHA"), ticket: ENV.fetch("TICKET", ""),
-                env: ENV.to_h.merge("ATOM_CI_PROMOTION_TOKEN" => token)).run
-  rescue Promote::Refusal => e
-    warn "#{tag} is not promoted:", "", e.message, "", guide
-    exit 1
-  rescue GitlabApi::Denied => e
-    warn "#{tag} is not promoted: GitLab refused the promotion token. #{e.message}", token_help,
-         "It may have expired or been revoked, or have a lower role: ask an Owner of the group to renew it. #{again}", guide
-    exit 1
-  rescue KeyError => e # A CI variable that is not set, named in the message.
-    warn "#{tag} is not promoted: #{e.message}"
-    exit 1
-  rescue GitlabApi::Failure, GitlabApi::Retryable, RegistryApi::Failure, SystemCallError, IOError, Timeout::Error, SocketError,
-         OpenSSL::SSL::SSLError, JSON::ParserError => e
-    warn "The promotion of #{tag} stopped: #{e.message}", "When GitLab and its registry answer, start this job again: it goes on from where it stopped.", guide
-    exit 1
+  Promotion.run(failed: "#{tag} is not promoted", tags: "*-rc.*", again: "start this job again: it goes on from where it stopped.") do |env|
+    Promote.new(tag: tag, sha: ENV.fetch("CI_COMMIT_SHA"), ticket: ENV.fetch("TICKET", ""), env: env).run
   end
 end

@@ -19,7 +19,7 @@
 #   X.Y.Z-rc.N                            atom-ci-release-tag, then every check, then the release jobs, then
 #                                         atom-ci-promote waits for a Maintainer
 #   meant as a candidate, but malformed   atom-ci-release-tag says how to write it; the checks are skipped
-#   X.Y.Z                                 atom-ci-production-deploy alone, waiting for a Maintainer, when the app has
+#   X.Y.Z                                 atom-ci-production-deploy, waiting for a Maintainer, when the app has
 #                                         an active production target; none otherwise
 #   any other                             none
 #
@@ -57,7 +57,7 @@ variables:
   # form on purpose (ci/scripts/rc_tag.rb): a mistyped tag must get the validation's message, not
   # silence. The rules of the line's other host files read it, and are never true without this file.
   ATOM_CI_RC_TAG: '/\d[._+-]?rc([\dv._-]|$)/i'
-  # A stable version's tag (STABLE_TAG in ci/scripts/rc_tag.rb).
+  # A stable version's tag. The command refuses the leading zeros that this lets through (03.4.0).
   ATOM_CI_STABLE_TAG: '/^\d+\.\d+\.\d+$/'
 
 workflow:
@@ -214,7 +214,7 @@ atom-ci-promote:
 
 # --- the production deploy, on a stable tag only ---
 
-# By hand, and not allowed to fail: it is alone in its pipeline, which stays blocked until someone starts
+# By hand, and not allowed to fail: it is the line's only job in its pipeline, which stays blocked until someone starts
 # it and is red when the deploy fails.
 atom-ci-production-deploy:
   extends: .atom-ci-release-job

@@ -16,8 +16,8 @@ class ProductionDeployTest < Minitest::Test
   SHA = "deadbeef"
   IMAGE = "dev/app/backend"
   MANIFEST = '{"schemaVersion":2,"manifests":[]}'
-  BOT = { "id" => 900, "username" => "group_5_bot_ab12" }.freeze
-  PERSON = { "id" => 7, "username" => "mrossi" }.freeze
+  BOT = { "id" => 900, "username" => "group_5_bot_ab12", "bot" => true }.freeze
+  PERSON = { "id" => 7, "username" => "mrossi", "bot" => false }.freeze
 
   def setup
     @dir = Dir.mktmpdir
@@ -45,7 +45,7 @@ class ProductionDeployTest < Minitest::Test
 
   # The record as ci/bin/promote writes it (ADR 0021).
   def release(digest)
-    { "tag_name" => TAG, "description" => <<~MARKDOWN }
+    { "tag_name" => TAG, "author" => BOT, "description" => <<~MARKDOWN }
       Promoted from the release candidate the testers accepted, with the same image.
 
       - Release candidate: `3.4.0-rc.2`
@@ -116,11 +116,37 @@ class ProductionDeployTest < Minitest::Test
     assert_refused deploy, "mrossi", "group_5_bot_ab12", "Delete the tag 3.4.0", "atom-ci-promote"
   end
 
-  # The user of an old promotion token that was deleted.
-  def test_a_tag_of_nobody_is_refused
-    @gitlab.pipelines["12"]["user"] = nil
+  # A new token has a new user, so a genuine release looks like someone else's: its Release, the
+  # record of the promotion, must not be deleted on this message's advice.
+  def test_a_tag_of_a_former_token_is_refused_without_deleting_it
+    [{ "id" => 800, "username" => "group_5_bot_old", "bot" => true }, nil].each do |user|
+      @gitlab.pipelines["12"]["user"] = user
+      out, = result = deploy
+      assert_refused result, user ? "group_5_bot_old" : "a deleted user", "token was replaced", "Merge a new version"
+      refute_includes out, "Delete the tag"
+    end
+  end
 
-    assert_refused deploy, "a deleted user", "atom-ci-promote"
+  # Whoever starts the job can give it variables: another pipeline, or a token of their own.
+  def test_another_pipeline_of_the_promotion_is_refused
+    { "ref" => "3.3.0", "sha" => "cafe" }.each do |field, value|
+      @gitlab.pipelines["13"] = @gitlab.pipelines["12"].merge(field => value)
+      assert_refused deploy("CI_PIPELINE_ID" => "13"), "is not the pipeline"
+    end
+  end
+
+  def test_a_token_that_is_not_a_groups_is_refused
+    [PERSON, { "id" => 8, "username" => "project_42_bot_cd", "bot" => true }, { "id" => 9, "username" => "group_5_bot_x", "bot" => false }].each do |user|
+      @gitlab.user = @gitlab.pipelines["12"]["user"] = @gitlab.releases[TAG]["author"] = user
+      assert_refused deploy, user["username"], "group access token"
+    end
+  end
+
+  # The tag deleted and made again by hand on the same commit: the first pipeline still says the promotion.
+  def test_a_release_a_person_made_is_refused
+    @gitlab.releases[TAG]["author"] = PERSON
+
+    assert_refused deploy, "mrossi", "Delete the tag 3.4.0"
   end
 
   # The user of a pipeline started from GitLab's page says nothing about the tag.
@@ -144,12 +170,13 @@ class ProductionDeployTest < Minitest::Test
   def test_a_tag_without_a_release_is_refused
     @gitlab.releases.clear
 
-    assert_refused deploy, "no Release", "atom-ci-promote"
+    # The promotion adds the Release to the tag, which starts no new pipeline.
+    assert_refused deploy, "no Release", "atom-ci-promote", "start this job again"
   end
 
   def test_a_release_that_records_no_digest_is_refused
     [nil, "Released by me", "- Image digest: `latest`"].each do |description|
-      @gitlab.releases[TAG] = { "tag_name" => TAG, "description" => description }
+      @gitlab.releases[TAG] = { "tag_name" => TAG, "author" => BOT, "description" => description }
       assert_refused deploy, "records no image digest"
     end
   end
@@ -197,7 +224,7 @@ class ProductionDeployTest < Minitest::Test
     [nil, "", " "].each { |token| assert_refused deploy("ATOM_CI_PROMOTION_TOKEN" => token), "ATOM_CI_PROMOTION_TOKEN", "group access token" }
     [401, 403].each do |status|
       @gitlab.refuse = status
-      assert_refused deploy, "HTTP #{status}", "ATOM_CI_PROMOTION_TOKEN", "expired"
+      assert_refused deploy, "HTTP #{status}", "ATOM_CI_PROMOTION_TOKEN", "expired", "rotate"
     end
   end
 

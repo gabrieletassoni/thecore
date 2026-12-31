@@ -6,7 +6,7 @@
 
 # find_installations <host file> <what to do after the fix>: the array `installations` gets the .env of
 # every active target. 1, with the remedy, when a target does not have exactly one: docker-deploy.sh
-# deletes the provider's files on the host after the first.
+# deletes the provider's files on the host after the first. Leaves `nullglob` on.
 find_installations() {
   local host_file="$1" then_do="$2" file provider found
   installations=()

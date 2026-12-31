@@ -137,7 +137,7 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 | Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, pins, licences |
 | Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, pins, licences, then publish only if all are green |
 | Release candidate, host app | none | tag `X.Y.Z-rc.N`, with `ci/gitlab/host-release.yml` | `atom-ci-release-tag`, then the host's checks: what blocks a push to `release/3` blocks the candidate; then image, evidence and test deploy; `atom-ci-promote` waits for a Maintainer |
-| Stable tag, host app | none | tag `X.Y.Z`, with `ci/gitlab/host-release.yml` and an active production target | `atom-ci-production-deploy` alone, waiting for a Maintainer |
+| Stable tag, host app | none | tag `X.Y.Z`, with `ci/gitlab/host-release.yml` and an active production target | `atom-ci-production-deploy`, the line's only job there, waiting for a Maintainer |
 | Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, pins, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
@@ -228,7 +228,7 @@ variables:
 | --- | --- |
 | `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks, then the release jobs; `atom-ci-promote` is there to be started by hand |
 | meant as a candidate but malformed (`3.4.0-rc1`, `v3.4.0-rc.1`: a number, then "rc" as a word of its own) | `atom-ci-release-tag` is red, the checks are skipped |
-| `X.Y.Z`, when the app has an active production target | `atom-ci-production-deploy` alone, to be started by hand |
+| `X.Y.Z`, when the app has an active production target | `atom-ci-production-deploy`, the line's only job there, to be started by hand |
 | `X.Y.Z` without one, and any other | none |
 
 `atom-ci-release-tag` (`ci/bin/release-tag`, stage `.pre`) refuses the tag, with the remedy and the
@@ -297,7 +297,7 @@ For a cloud installation. A production target is a directory `vendor/deploytarge
 `docker_host` file and one `<installation>.env`; adding it is all it takes, from the next version on, because
 the job reads the target in the tag's commit. Renaming the file to `docker_host.disabled` turns it off.
 
-With an active target the pipeline of the stable tag `X.Y.Z` has one job, `atom-ci-production-deploy`
+With an active target the line gives the pipeline of the stable tag `X.Y.Z` one job, `atom-ci-production-deploy`
 (`ci/bin/production-deploy`), and stays blocked until a Maintainer starts it. Without one the tag has no
 pipeline. The job installs `backend:X.Y.Z`, the image already published, on every production target, with no
 rebuild. A failed deploy is red and can be retried. It does not compare `X.Y.Z` with what is installed:
@@ -305,14 +305,19 @@ whoever starts it chooses the version. It checks first, and deploys nothing when
 
 | Refused when | What to do |
 | --- | --- |
-| the user of `ATOM_CI_PROMOTION_TOKEN` did not create the tag, or `X.Y.Z` has no Release, or one without the image's digest | delete the tag (GitLab deletes its Release too) and start `atom-ci-promote` again in the accepted candidate's pipeline |
-| the pipeline was started by hand, not by the tag | start the job in the tag's own pipeline (source `push`) |
-| the tag was deleted, or made again on another commit | as for a tag made by hand |
+| a person made the tag or its Release, or made the tag again on another commit | delete the tag (GitLab deletes its Release too) and start `atom-ci-promote` again in the accepted candidate's pipeline |
+| another group token made them: the promotion token was replaced since | leave them, and release a new version |
+| the tag has no Release: the promotion stopped before it | start `atom-ci-promote` again, then this job |
+| the tag was deleted | start `atom-ci-promote` again, then deploy from the new tag's pipeline |
+| the Release does not record the image's digest any more | release a new version |
+| the pipeline is not the one the tag started | start the job in the tag's own pipeline (source `push`) |
+| `ATOM_CI_PROMOTION_TOKEN` is not a group access token's, for example given by hand when starting the job | start it without that variable |
 | `backend:X.Y.Z` has another digest than the Release records | find out who changed it, then release a new version |
 | a target does not have exactly one `.env`, or has an `image` file: only `backend` is promoted | correct it in a new version |
 | the token is missing or GitLab refuses it | set or renew it, then start it again |
 
-GitLab's tags do not say who made them, so the job reads the user of the pipeline that the tag started.
+GitLab's tags do not say who made them, so the job reads the user of the pipeline that the tag started, and
+the author of the Release.
 Renew the token by **rotating** it, which keeps its user: with a new token instead, the versions
 released before it no longer count as promoted. The job needs the tags `X.Y.Z` protected, to receive
 `ATOM_CI_PROMOTION_TOKEN` and any protected variable of the deploy.
