@@ -14,9 +14,11 @@ class PromoteTest < Minitest::Test
   SHA = "deadbeef"
   IMAGE = "dev/app/backend"
   MANIFEST = '{"schemaVersion":2,"manifests":[]}'
-  IMAGE_SBOM = '{"bomFormat":"CycloneDX","image":true}'
-  # The digests of the two texts above, from sha256sum.
+  # The digests of this text and the SBOM's are sha256sum's.
   DIGEST = "sha256:#{IO.popen('sha256sum', 'r+') { |io| io.write(MANIFEST); io.close_write; io.read[/\h+/] }}".freeze
+  # Trivy writes down the digest of the image it read, as in the real image SBOMs.
+  IMAGE_SBOM = %({"bomFormat":"CycloneDX","metadata":{"component":{"properties":[
+    {"name":"aquasecurity:trivy:RepoDigest","value":"registry.example/dev/app/backend@#{DIGEST}"}]}}}).freeze
   IMAGE_SBOM_SHA = IO.popen("sha256sum", "r+") { |io| io.write(IMAGE_SBOM); io.close_write; io.read[/\h+/] }.freeze
 
   CANDIDATE = {
@@ -114,10 +116,11 @@ class PromoteTest < Minitest::Test
     # What happens later must not turn the finished promotion red.
     @gitlab.tags["3.5.0"] = "new"
     @gitlab.jobs["7"] << job("atom-ci-licences", "failed")
-    out, code = promote
-
-    assert_equal 0, code, out
-    assert_includes out, "already"
+    [{}, { "TICKET" => "" }].each do |env|
+      out, code = promote(env)
+      assert_equal 0, code, out
+      assert_includes out, "already"
+    end
     assert_equal before, writes.size
   end
 
@@ -178,6 +181,12 @@ class PromoteTest < Minitest::Test
     @gitlab.tags.delete(TAG)
 
     assert_refused promote, TAG, "deleted"
+  end
+
+  def test_a_candidate_whose_tag_was_made_again_elsewhere_is_refused
+    @gitlab.tags[TAG] = "cafe"
+
+    assert_refused promote, "cafe", SHA
   end
 
   def test_tags_of_other_versions_and_forms_do_not_count
@@ -242,6 +251,20 @@ class PromoteTest < Minitest::Test
     assert_refused promote, "backend:#{TAG}"
   end
 
+  # The candidate's tag pushed again after the tests: the evidence knows which image was tested.
+  def test_an_image_that_is_not_the_one_of_the_evidence_is_refused
+    other = @registry.push(IMAGE, TAG, '{"schemaVersion":2,"other":true}')
+
+    assert_refused promote, other, DIGEST, "not the image that was tested"
+  end
+
+  def test_an_image_sbom_without_a_digest_proves_nothing
+    ['{"bomFormat":"CycloneDX"}', "not json"].each do |sbom|
+      @gitlab.packages["sbom/#{TAG}/image-backend-#{TAG}.cdx.json"] = sbom
+      assert_refused promote, "not the image that was tested"
+    end
+  end
+
   # --- interrupted after each step, then started again ---
 
   def interrupted(status = 500, &at)
@@ -252,6 +275,24 @@ class PromoteTest < Minitest::Test
     assert_includes out, "again"
     refute @gitlab.releases.key?("3.4.0")
     @gitlab.refuse = @gitlab.refuse_when = nil
+  end
+
+  def test_interrupted_at_the_image
+    @registry.refuse_push = true
+    out, code = promote
+    assert_equal 1, code, out
+    assert_includes out, "again"
+    assert_equal [nil, {}, nil], [stable_digest, stable_files, @gitlab.tags["3.4.0"]]
+
+    @registry.refuse_push = false
+    assert_promoted promote
+  end
+
+  # GitLab released it, but answered 502: the line's next try is told that the Release exists.
+  def test_a_release_whose_answer_was_lost_counts_as_made
+    @gitlab.lose_answer = ->(method, path) { method == "POST" && path.end_with?("/releases") }
+
+    assert_promoted promote
   end
 
   def test_interrupted_after_the_image

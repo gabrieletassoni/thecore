@@ -14,14 +14,15 @@
 #   3. release    the tag X.Y.Z and its GitLab Release, in one call: a Release means that all the rest is
 #                 in place. It records the candidate, the digest, the ticket and who started the job.
 #
-# Everything is checked before the first step, so a refusal changes nothing. Safe to run again: a step
+# Everything is checked before the first step, so a refusal changes nothing: the candidate's image must be
+# the one whose digest its SBOM recorded at the build. Safe to run again: a step
 # already done with the same content is skipped, other content stops the job, and after a finished
 # promotion nothing changes.
 #
 # Environment: CI_COMMIT_TAG, CI_COMMIT_SHA, CI_PIPELINE_ID, GITLAB_USER_LOGIN; TICKET, the ticket with
 # the testers' OK, given when the job is started (never looked up); ATOM_CI_PROMOTION_TOKEN, a group
-# token with the Maintainer role and the api scope, for every GitLab call; that of registry_api.rb.
-# Tokens are never printed.
+# token with the Maintainer role and the api scope, for every GitLab call; CI_PROJECT_URL; that of
+# gitlab_api.rb (but its tokens) and registry_api.rb. Tokens are never printed.
 #
 # Exit 0 promoted (now or before), 1 refused or stopped, 2 not a release candidate.
 require "digest"
@@ -43,7 +44,7 @@ class Promote
   IMAGE = RcImage::IMAGE
   PACKAGES = %w[sbom test-reports security-reports].freeze
   Evidence = Struct.new(:package, :name, :body)
-  STABLE_TAG = /\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/
+  IMAGE_SBOM = ->(version) { "image-#{IMAGE}-#{version}.cdx.json" }
 
   def initialize(tag:, sha:, ticket:, env: ENV.to_h)
     @tag = tag
@@ -56,14 +57,15 @@ class Promote
   end
 
   def run
-    refuse_without_ticket
     @tags = @api.list("/repository/tags").to_h { |tag| [tag["name"], tag.dig("commit", "id")] }
-    return if finished?
+    return puts("#{@tag} is already promoted to #{@version}: nothing to do.") if promoted?
 
+    refuse_without_ticket
     refuse_not_ready
     digest = candidate_digest
     files = evidence
-    refuse_other_content(digest, files)
+    refuse_untested(digest, files)
+    compare_with_stable(digest, files)
     publish_image(digest)
     store(files)
     create_release(digest, files)
@@ -81,7 +83,7 @@ class Promote
   end
 
   # A Release is the last thing a promotion makes, so with one there is nothing left to do.
-  def finished?
+  def promoted?
     response = @api.request(Net::HTTP::Get, "#{@api.project_url}/releases/#{@version}")
     return false if response.is_a?(Net::HTTPNotFound)
 
@@ -96,7 +98,6 @@ class Promote
       raise Refusal, ["#{@version} was released with the image #{released}, and the registry now has #{found || 'none'} under that version.",
                       "Find out who changed it. This job overwrites nothing. To give customers a good image: #{next_version}"]
     end
-    puts "#{@tag} is already promoted to #{@version}: nothing to do."
     true
   end
 
@@ -116,6 +117,11 @@ class Promote
   end
 
   def not_the_highest
+    if @tags.fetch(@tag, @sha) != @sha
+      return ["the tag #{@tag} is now on commit #{@tags[@tag]}, and this pipeline is of #{@sha}: a candidate never changes.",
+              "Create the next candidate of #{@version}."]
+    end
+
     highest = @tags.keys.select { |name| name[RC_TAG, 1] == @version }.max_by { |name| name[/\d+\z/].to_i }
     return if highest == @tag
     return ["the tag #{@tag} was deleted: it is not a candidate any more.", "Create the next candidate of #{@version}."] unless @tags.key?(@tag)
@@ -143,19 +149,37 @@ class Promote
       raise Refusal, ["the registry has no image #{IMAGE}:#{@tag}.", "Create the next candidate of #{@version}: its pipeline builds the image."]
   end
 
-  # Before the first step, so that a conflict leaves nothing behind.
-  def refuse_other_content(digest, files)
+  # Trivy wrote the digest of the image it read in the candidate's SBOM, right after the build. The
+  # candidate's tag in the registry could have been pushed again since.
+  def refuse_untested(digest, files)
+    properties = JSON.parse(files.find { |file| file.name == IMAGE_SBOM[@version] }.body).dig("metadata", "component", "properties").to_a
+    built = properties.select { |property| property["name"] == "aquasecurity:trivy:RepoDigest" }.map { |property| property["value"][/sha256:\h+\z/] }
+    return if built.include?(digest)
+
+    not_tested(digest, built.join(", "))
+  rescue JSON::ParserError
+    not_tested(digest, "")
+  end
+
+  def not_tested(digest, built)
+    raise Refusal, ["#{IMAGE}:#{@tag} is not the image that was tested: the registry has #{digest}, the evidence stored after the " \
+                    "build says #{built.empty? ? 'no digest' : built}.",
+                    "Find out who pushed it again. Then create the next candidate of #{@version}, and have it tested."]
+  end
+
+  # Before the first step, so that a conflict leaves nothing behind; what is there already is not done again.
+  def compare_with_stable(digest, files)
     @stable_digest = @registry.digest(IMAGE, @version)
     unless [nil, digest].include?(@stable_digest)
       raise Refusal, ["the image #{IMAGE}:#{@version} already exists with another digest, and is not overwritten:\n" \
                       "    #{@version}: #{@stable_digest}\n    #{@tag}: #{digest}", next_version]
     end
 
-    stored, @missing = files.partition { |file| (body = @api.package_file(file.package, @version, file.name)) && same!(file, body) }
+    stored, @missing = files.partition { |file| (body = @api.package_file(file.package, @version, file.name)) && unchanged?(file, body) }
     puts "Already stored under #{@version}: #{stored.size} of #{files.size} files" if stored.any?
   end
 
-  def same!(file, body)
+  def unchanged?(file, body)
     return true if body == file.body.b
 
     raise Refusal, ["#{file.name} is already in the package #{file.package} #{@version} with other content, and is not overwritten.", next_version]
@@ -172,10 +196,9 @@ class Promote
       renamed.reject! { |name| name.end_with?(".sha256") && names.include?(name.delete_suffix(".sha256")) }
       same.map { |name| Evidence.new(package, name, read(package, name)) } + renamed.flat_map { |name| rename(package, name) }
     end
-    image_sbom = "image-#{IMAGE}-#{@version}.cdx.json"
-    return files if files.any? { |file| file.name == image_sbom }
+    return files if files.any? { |file| file.name == IMAGE_SBOM[@version] }
 
-    raise Refusal, ["the package `sbom` #{@tag} has no image-#{IMAGE}-#{@tag}.cdx.json, the image's SBOM: the evidence is not complete.",
+    raise Refusal, ["the package `sbom` #{@tag} has no #{IMAGE_SBOM[@tag]}, the image's SBOM: the evidence is not complete.",
                     "Create the next candidate of #{@version}: its pipeline stores its own evidence."]
   end
 
@@ -215,11 +238,12 @@ class Promote
     end
     payload = { "tag_name" => @version, "ref" => @sha, "name" => @version, "description" => description(digest), "assets" => { "links" => links } }
     response = @api.request(Net::HTTP::Post, "#{@api.project_url}/releases", JSON.generate(payload), { "Content-Type" => "application/json" })
-    @api.check(response, "Creating the tag and the Release #{@version}")
+    # 409: GitLab made it at a try whose answer was lost.
+    @api.check(response, "Creating the tag and the Release #{@version}") unless response.is_a?(Net::HTTPConflict) && promoted?
     puts "3. Tag and Release: #{@version}"
   end
 
-  # finished? reads the first two lines again: one line each, before the ticket's free text.
+  # promoted? reads the first two lines again: one line each, before the ticket's free text.
   def description(digest)
     <<~MARKDOWN
       Promoted from the release candidate the testers accepted, with the same image.

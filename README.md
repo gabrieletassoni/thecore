@@ -271,14 +271,16 @@ It checks everything first, and changes nothing when it refuses:
 | --- | --- |
 | no ticket is given | start it again with "Retry job with modified values" and `TICKET` |
 | a job that may not fail is not green, the test deploy and the host's own jobs included | retry that job, then this one |
-| a higher candidate of `X.Y.Z` exists, or this one's tag was deleted | promote the highest one, once accepted |
+| a higher candidate of `X.Y.Z` exists, or this one's tag was deleted or made again on another commit | promote the highest one, once accepted |
+| the image under the candidate's tag is not the one whose digest the image SBOM recorded at the build | find out who pushed it, then create the next candidate |
 | `X.Y.Z` is not higher than the last stable tag | release a new version |
 | the image or a file of `X.Y.Z` exists with other content, or `X.Y.Z` was released from another candidate | release a new version: nothing is overwritten |
 | the tag `X.Y.Z` was made by hand on another commit | delete that tag, then start it again |
 | the token is missing or GitLab refuses it | set or renew it, below, then start it again |
 
 Interrupted, it is started again and does what is missing. After a finished promotion a new start changes
-nothing and is green. A promotion interrupted after the image and then superseded by a new candidate leaves
+nothing and is green. A tag `X.Y.Z` already on the candidate's own commit is taken for an interrupted
+promotion's, and gets its Release. A promotion interrupted after the image and then superseded by a new candidate leaves
 `X.Y.Z` taken: that release needs a new version. Promotions of one project run one at a time.
 
 It needs one thing of the group: `ATOM_CI_PROMOTION_TOKEN`, a **group access token** with the role

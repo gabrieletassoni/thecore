@@ -12,8 +12,9 @@ class FakeGitlab < FakeHttpServer
   # refuse_duplicates: the project's "Duplicate packages" setting is off; refuse: an HTTP status
   # every request gets instead of an answer (401 for a token GitLab does not accept),
   # with refusal_body when set; refuse_when: only the requests for which it returns true, given the
-  # method and the path (a fault halfway through a command).
-  attr_accessor :refuse_duplicates, :refuse, :refusal_body, :refuse_when
+  # method and the path (a fault halfway through a command); lose_answer: the same, but the request is
+  # carried out and only its answer is a 502, once.
+  attr_accessor :refuse_duplicates, :refuse, :refusal_body, :refuse_when, :lose_answer
 
   def initialize
     @packages = {} # "pkg/version/file" => body
@@ -29,7 +30,12 @@ class FakeGitlab < FakeHttpServer
 
   private
 
-  def route(method, path, query, _headers, body)
+  def route(method, path, query, headers, body)
+    if lose_answer&.call(method, path)
+      self.lose_answer = nil
+      route(method, path, query, headers, body)
+      return [502, "Bad Gateway"]
+    end
     return [refuse, refusal_body || JSON.generate("message" => "#{refuse} refused")] if refuse && (refuse_when.nil? || refuse_when.call(method, path))
 
     case [method, path]
