@@ -27,6 +27,7 @@ require "fileutils"
 require "open3"
 require "openssl"
 require_relative "gitlab_api"
+require_relative "gitlab_release"
 require_relative "rc_tag"
 require_relative "registry_api"
 
@@ -51,12 +52,12 @@ class RcImage
     subject = line_command("sbom-verify") && line_command("sbom-subject")
     raise Failure, "No gem SBOM of this version, no image (ADR 0016): see the job atom-ci-sbom." unless subject
 
+    refuse_old_job_image
     _kind, @name, @version = subject.split
     claim_commit
     digest = @registry.digest(IMAGE, @tag)
     FileUtils.rm_rf(CI_FILES)
     digest ? keep(digest) : build
-    own_files
     puts "Image: #{@reference}"
   end
 
@@ -67,11 +68,20 @@ class RcImage
     out if status.success?
   end
 
+  # The Thecore images take the tag from the pipeline since image-tag.sh (thecore_devcontainer#142). Older ones
+  # ignore it, and would push the candidate as the stable X.Y.Z.
+  def refuse_old_job_image
+    return if @env.fetch("PATH").split(File::PATH_SEPARATOR).any? { |dir| File.exist?(File.join(dir, "image-tag.sh")) }
+
+    raise Failure, "This job's image is older than release candidates: it has no image-tag.sh. Update the runner's copy of " \
+                   "#{@env.fetch('ATOM_CI_JOB_IMAGE', 'the job image')} (docker pull), then retry this job."
+  end
+
   # The first run writes the commit down, every other one must be on the same.
   def claim_commit
-    url = package_url("release-candidate", "commit")
-    built = stored(url)
+    built = @api.package_file("release-candidate", @tag, "commit")
     if built.nil?
+      url = @api.package_url("release-candidate", @tag, "commit")
       response = @api.request(Net::HTTP::Put, url, "#{@sha}\n", { "Content-Type" => "application/octet-stream" })
       raise Failure, "Recording the commit of #{@tag} failed: HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
     elsif built.strip != @sha
@@ -84,16 +94,19 @@ class RcImage
   end
 
   def build
-    return if system({ "THECORE_IMAGE_TAG" => @tag }, "sudo", "-E", "app-compile.sh")
+    unless system({ "THECORE_IMAGE_TAG" => @tag }, "sudo", "-E", "app-compile.sh")
+      raise Failure, "The build of #{@reference} failed, the reason is above. After a network or registry fault retry this job: " \
+                     "no new tag is needed.\nGuide: #{RELEASE_GUIDE}"
+    end
+    raise Failure, "The build ended, but #{@reference} is not in the registry: retry this job." unless @registry.digest(IMAGE, @tag)
 
-    raise Failure, "The build of #{@reference} failed, the reason is above. After a network or registry fault retry this job: " \
-                   "no new tag is needed.\nGuide: #{RELEASE_GUIDE}"
+    own_files
   end
 
   def keep(digest)
     puts "#{@reference} is already in the registry (#{digest}): not built again."
-    sbom = stored(package_url("sbom", File.basename(@sbom)))
-    scan = stored(package_url("security-reports", "#{@name}-#{@version}-#{File.basename(@scan)}"))
+    sbom = @api.package_file("sbom", @tag, File.basename(@sbom))
+    scan = @api.package_file("security-reports", @tag, GitlabRelease.asset_name(@name, @version, @scan))
     unless (sbom && scan) || system("sudo", "-E", "image-sbom.sh", @reference)
       raise Failure, "No image SBOM of #{@reference} (ADR 0016), the reason is above: retry this job."
     end
@@ -117,16 +130,6 @@ class RcImage
     FileUtils.mkdir_p(File.dirname(path))
     File.binwrite(path, body)
   end
-
-  def package_url(package, file) = "#{@api.project_url}/packages/generic/#{package}/#{@tag}/#{file}"
-
-  def stored(url)
-    response = @api.request(Net::HTTP::Get, url)
-    return if response.is_a?(Net::HTTPNotFound)
-    raise Failure, "Reading #{url} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
-
-    response.body.to_s
-  end
 end
 
 if $PROGRAM_NAME == __FILE__
@@ -138,12 +141,12 @@ if $PROGRAM_NAME == __FILE__
   end
   begin
     RcImage.new(tag: tag, sha: ENV.fetch("CI_COMMIT_SHA")).run
-  rescue GitlabApi::Failure => e
+  rescue GitlabApi::Failure, KeyError => e # KeyError: a CI variable that is not set, named in the message.
     warn e.message
     exit 1
-  rescue RegistryApi::Failure, GitlabApi::Retryable, KeyError, SystemCallError, IOError, Timeout::Error, SocketError,
+  rescue RegistryApi::Failure, GitlabApi::Retryable, SystemCallError, IOError, Timeout::Error, SocketError,
          OpenSSL::SSL::SSLError, JSON::ParserError => e
-    warn "Nothing was built: #{e.message}. When GitLab and its registry answer, retry this job: no new tag is needed."
+    warn "The image of #{tag} could not be checked: #{e.message}. When GitLab and its registry answer, retry this job: no new tag is needed."
     exit 1
   end
 end

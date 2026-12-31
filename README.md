@@ -239,12 +239,13 @@ candidate, and three release jobs to a candidate only:
 | --- | --- | --- |
 | `atom-ci-rc-build` (`ci/bin/rc-image`) | builds and pushes `backend:X.Y.Z-rc.N` with the Thecore images' `app-compile.sh`; the app inside says `X.Y.Z` | the build fails, the gem SBOM is missing, or the tag was already built from another commit |
 | `atom-ci-rc-evidence` (`ci/bin/gitlab-release store --once`) | stores the SBOMs, the test and Security reports in the packages `sbom`, `test-reports` and `security-reports`, version `X.Y.Z-rc.N`; no GitLab Release | a file is already stored with other content: nothing is stored |
-| `atom-ci-rc-deploy` (`ci/bin/rc-deploy`) | installs the candidate on every test target, `vendor/deploytargets/<provider>/` with a `docker_dev_host` and one `.env` per installation; without one it says that no deploy was made and is green | a deploy fails, or a target has no `.env` |
+| `atom-ci-rc-deploy` (`ci/bin/rc-deploy`) | installs the candidate on every test target, `vendor/deploytargets/<provider>/` with a `docker_dev_host` and one `.env`; without a target it says that no deploy was made and is green | a deploy fails, a target does not have exactly one `.env`, or a higher candidate of `X.Y.Z` exists |
 
 The build is in stage `build` without `needs`: it starts when every job of the stages before is green, the
 host's own included. Each job can be retried alone, without a new tag. A build run again finds its image
 in the registry and keeps it, since it may be the one under test: it only writes the image SBOM and scan
-again, or takes them from the evidence already stored. The commit of a candidate is kept in the package
+again, or takes them from the evidence already stored. The evidence never changes: a check run again after
+it was stored writes other files (times, timestamps), and storing those needs the next candidate. The commit of a candidate is kept in the package
 `release-candidate`, so a tag deleted and made again on another commit is refused.
 
 What the host app provides:
@@ -323,13 +324,14 @@ runs only where its rules allow).
 Supplier: `Gabriele Tassoni` on GitHub, `Bancolini` on GitLab, or `ATOM_CI_SBOM_SUPPLIER`.
 
 Host apps (no gemspec, committed `Gemfile.lock` with its `CHECKSUMS`) run the same `ci/bin/sbom`,
-`ci/bin/sbom-verify` and `ci/bin/licences` from their own jobs, with `ATOM_CI_SBOM_APP_NAME` set
+`ci/bin/sbom-verify` and `ci/bin/licences` from their own jobs, or from the line's with
+`ci/gitlab/host-release.yml`, with `ATOM_CI_SBOM_APP_NAME` set
 (plus optional `ATOM_CI_SBOM_APP_VERSION_FILE`, default `version`, and `ATOM_CI_SBOM_APP_LICENCE`, an
 SPDX id or expression): the SBOM is `sbom/<app>-<version>.cdx.json`, its `metadata.component` an
 `application` named on the writer's command line (`--component-name NAME --component-version V
 [--component-licence L]...`, no purl, `bom-ref` `<app>@<version>`), and `dependencies[]` starts from
 the Gemfile's gems. `ci/bin/sbom-subject` prints what the SBOM describes (`gem|app <name> <version>`).
-A host app's image release runs `ci/bin/gitlab-release store` in its build job (before the image)
+Without that file, a host app's image release runs `ci/bin/gitlab-release store` in its build job (before the image)
 and `ci/bin/gitlab-release release` in a job after it, with the JUnit report of its test job in
 `tmp/junit/` (`ATOM_CI_JUNIT_DIR`), when it writes one, and the Security reports in
 `security-reports/` when it has them (none: nothing is linked, as before). Its image SBOM
@@ -443,8 +445,9 @@ include:
 It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), `atom-ci-pins` (see Pins), the SAST (report-only)
 and Secret Detection (blocking) templates (the host drops its own includes of them and any `SAST_DISABLED` /
 `SECRET_DETECTION_DISABLED` on schedules), `atom-ci-security-summary` and, at nightly,
-`atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` job as optional).
-Nothing else: the host keeps its `sbom`, `licences`, build, release and deploy jobs, and its tests
+`atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` or the line's `atom-ci-licences`, both optional).
+Nothing else: without `ci/gitlab/host-release.yml` the host keeps its `sbom`, `licences`, build, release and
+deploy jobs (with it they are the line's, see "Host apps: release candidates"), and its tests
 run in `atom-ci-host-test` (see "Host apps: test job and coverage floor"). The
 jobs run in stage `test`, which the host must declare before `build`, so a blocking finding stops
 the image. A `build` with its own `needs` must list `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins` and `secret_detection`. Release is any push to `release/3`, or a release candidate (`ci/scripts/moment.rb`), not only a version change:
@@ -453,7 +456,7 @@ an open advisory blocks every push to `release/3` until fixed or accepted in `.b
 must be visible to the job. Ignores are the host's own `config/brakeman.ignore` and
 `.bundler-audit.yml`.
 
-For the release (the version changes), the host's build job runs, after `ci/bin/sbom-verify`,
+For the release (the version changes) of a host without `ci/gitlab/host-release.yml`, its build job runs, after `ci/bin/sbom-verify`,
 `ci/bin/security-reports` (adds `licences.txt` and the two GitLab reports to the security job's
 `security-reports/`) and `ci/bin/gitlab-release store`, so a refused upload stops the image; it may
 then clear them from the build context, and keeps as artifacts the `sbom/` and `security-reports/`

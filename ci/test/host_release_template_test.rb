@@ -200,6 +200,13 @@ class HostReleaseTemplateTest < Minitest::Test
     assert_equal :skipped, pipeline(tag("3.4.0-rc.1"), host: host).run(failing: ["atom-ci-host-test"])[BUILD]
   end
 
+  # Two pipelines of one tag must not both find no image and build it.
+  def test_one_candidate_builds_and_one_deploys_at_a_time
+    jobs = pipeline(tag("3.4.0-rc.1")).jobs
+
+    assert_equal ["atom-ci-rc-$CI_COMMIT_TAG", "atom-ci-test-server"], jobs.values_at(BUILD, DEPLOY).map { |job| job["resource_group"] }
+  end
+
   def test_the_licence_gate_blocks
     assert_equal "blocking", pipeline(BRANCH).jobs["atom-ci-licences"].dig("variables", "ATOM_CI_LICENCE_GATE")
   end

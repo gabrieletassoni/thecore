@@ -38,7 +38,7 @@
 # `store` uploads to `sbom-dry-run` / `test-reports-dry-run` / `security-reports-dry-run` and
 # `release` does nothing.
 #
-# Exit 0 done, 1 GitLab refused or a file is missing, 2 usage error.
+# Exit 0 done, 1 GitLab refused, a file is missing or (--once) is stored with other content, 2 usage error.
 require "digest"
 require "json"
 require "open3"
@@ -94,7 +94,8 @@ class GitlabRelease
   end
 
   # A report's name in its package and on the Release: <name>-<version>-<file>.
-  def asset_name(path) = "#{name}-#{version}-#{File.basename(path)}"
+  def self.asset_name(name, version, path) = "#{name}-#{version}-#{File.basename(path)}"
+  def asset_name(path) = self.class.asset_name(name, version, path)
 
   def store
     refuse_changed_files if @once
@@ -137,11 +138,8 @@ class GitlabRelease
   # file would replace different content, or when GitLab does not say what is there.
   def refuse_changed_files
     changed = assets.select do |pkg, source, file|
-      stored = request(Net::HTTP::Get, package_url(pkg, file))
-      next false if stored.is_a?(Net::HTTPNotFound)
-      raise Failure, "Reading #{file} in package #{pkg} #{tag} failed: HTTP #{stored.code} #{stored.body.to_s[0, 300]}" unless stored.is_a?(Net::HTTPSuccess)
-
-      stored.body.to_s.b != source.read.b
+      stored = @api.package_file(pkg, tag, file)
+      stored && stored != source.read.b
     end
     return if changed.empty?
 
@@ -177,7 +175,7 @@ class GitlabRelease
 
   def request(...) = @api.request(...)
 
-  def package_url(pkg, file) = "#{project_url}/packages/generic/#{pkg}/#{tag}/#{file}"
+  def package_url(pkg, file) = @api.package_url(pkg, tag, file)
 
   def create_release(links)
     raise Failure, "No --ref (CI_COMMIT_SHA) to create tag #{tag} on" if @ref.to_s.empty?

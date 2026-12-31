@@ -31,9 +31,11 @@ class RcImageTest < Minitest::Test
       (cd sbom && sha256sum image-backend-#{TAG}.cdx.json > image-backend-#{TAG}.cdx.json.sha256)
       echo "$1 scan" > #{SCAN}
     SH
+    stub("image-tag.sh", ":") # What tells images that take the tag from the pipeline from older ones.
     stub("sudo", "[ \"$1\" = -E ] && shift\nexec \"$@\"")
     stub("app-compile.sh", "echo \"build $THECORE_IMAGE_TAG\" >> #{@bin}/calls\nls -A > #{@bin}/context\n" \
-                           "[ -n \"${BUILD_FAILS:-}\" ] && exit 1\nset -- built\n#{write_reports}")
+                           "[ -n \"${BUILD_FAILS:-}\" ] && exit 1\nset -- built\n#{write_reports}" \
+                           "[ -n \"${PUSHES_NOTHING:-}\" ] || { touch #{@bin}/pushed; while [ -e #{@bin}/pushed ]; do sleep 0.01; done; }")
     stub("image-sbom.sh", "echo \"sbom $1\" >> #{@bin}/calls\nset -- again\n#{write_reports}")
   end
 
@@ -60,7 +62,16 @@ class RcImageTest < Minitest::Test
     write_gem_sbom
   end
 
+  # The stand-in's push: app-compile.sh says when, and waits for the image to be in the registry.
   def build(env = {})
+    pushed = File.join(@bin, "pushed")
+    watcher = Thread.new { sleep 0.005 until File.exist?(pushed); push_image; FileUtils.rm_f(pushed) }
+    run_job(env)
+  ensure
+    watcher.kill
+  end
+
+  def run_job(env)
     base = { "PATH" => "#{@bin}:#{ENV.fetch('PATH')}", "CI_COMMIT_TAG" => TAG, "CI_COMMIT_SHA" => "deadbeef",
              "CI_API_V4_URL" => @gitlab.url, "CI_PROJECT_ID" => "42", "CI_JOB_TOKEN" => "job-secret",
              "CI_REGISTRY" => @registry.host, "CI_REGISTRY_IMAGE" => "#{@registry.host}/dev/app",
@@ -112,6 +123,31 @@ class RcImageTest < Minitest::Test
     assert_equal ["build #{TAG}"] * 2, calls
   end
 
+  def test_a_build_that_leaves_no_image_in_the_registry_is_red
+    out, code = build("PUSHES_NOTHING" => "1")
+
+    assert_equal 1, code, out
+    assert_includes out, "is not in the registry"
+  end
+
+  # Older images ignore the pipeline's tag: they would push the stable X.Y.Z.
+  def test_a_job_image_that_ignores_the_candidates_tag_builds_nothing
+    FileUtils.rm(File.join(@bin, "image-tag.sh"))
+    out, code = build
+
+    assert_equal 1, code, out
+    assert_includes out, "older than release candidates"
+    assert_empty calls
+  end
+
+  def test_a_missing_variable_is_named
+    out, code = build("CI_REGISTRY_USER" => nil)
+
+    assert_equal 1, code, out
+    assert_includes out, "CI_REGISTRY_USER"
+    refute_includes out, "retry this job"
+  end
+
   # --- run again when the image is already there: it may be the one under test, so it stays ---
 
   def test_a_pushed_image_is_never_built_again
@@ -152,7 +188,6 @@ class RcImageTest < Minitest::Test
   # The tag deleted and made again elsewhere: the image in the registry is not of this commit.
   def test_a_tag_made_again_on_another_commit_is_refused
     build
-    push_image
     fresh_checkout
     out, code = build("CI_COMMIT_SHA" => "cafe")
 

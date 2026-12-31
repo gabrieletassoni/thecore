@@ -26,7 +26,8 @@
 #                                     reports (with the licence report: the host's `licences` or the
 #                                     line's `atom-ci-licences`) as artifact
 #
-# The host's release keeps them forever: its build artifacts and release job run ci/bin/security-reports
+# The release keeps them forever: with ci/gitlab/host-release.yml its evidence job does. Otherwise the
+# host's build artifacts and release job run ci/bin/security-reports
 # and ci/bin/gitlab-release store (README "Host apps"). The host must not include the SAST and Secret
 # Detection templates itself: they come from here.
 

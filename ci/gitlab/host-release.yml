@@ -145,6 +145,7 @@ atom-ci-rc-build:
   extends: .atom-ci-release-job
   stage: build
   dependencies: [atom-ci-sbom]
+  resource_group: atom-ci-rc-$CI_COMMIT_TAG # Two pipelines of one tag would both find no image yet.
   script:
     - !reference [.atom-ci-rc-build-prepare, script]
     - .atom-ci/ci/bin/rc-image

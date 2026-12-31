@@ -16,9 +16,22 @@ class RcDeployTest < Minitest::Test
     FileUtils.mkdir_p(File.join(@dir, "vendor/deploytargets"))
     write(@bin, "docker-deploy.sh", "#!/usr/bin/env bash\necho \"$TARGETENV $THECORE_IMAGE_TAG $PWD\" >> #{@bin}/calls\nexit ${DEPLOY_EXIT:-0}\n")
     File.chmod(0o755, File.join(@bin, "docker-deploy.sh"))
+    @remote = Dir.mktmpdir
+    git(@remote, "init", "--quiet")
+    git(@remote, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "x")
+    tags("3.4.0-rc.1", "3.4.0-rc.2")
+    git(@dir, "init", "--quiet")
+    git(@dir, "remote", "add", "origin", @remote)
   end
 
-  def teardown = [@dir, @bin].each { |dir| FileUtils.remove_entry(dir) }
+  def teardown = [@dir, @bin, @remote].each { |dir| FileUtils.rm_rf(dir) }
+
+  def git(dir, *args)
+    out, status = Open3.capture2e("git", *args, chdir: dir)
+    assert status.success?, out
+  end
+
+  def tags(*names) = names.each { |name| git(@remote, "-c", "tag.gpgSign=false", "tag", name) }
 
   def write(base, path, body = "x\n")
     FileUtils.mkdir_p(File.dirname(File.join(base, path)))
@@ -69,6 +82,46 @@ class RcDeployTest < Minitest::Test
       assert_includes out, "No deploy was made"
       assert_empty calls
     end
+  end
+
+  # A slow or retried older candidate must not replace the one the testers have.
+  def test_a_superseded_candidate_is_not_deployed
+    target("labs")
+    tags("3.4.0-rc.10")
+    out, code = deploy
+
+    assert_equal 1, code, out
+    assert_includes out, "3.4.0-rc.10"
+    assert_empty calls
+  end
+
+  def test_other_versions_and_tags_do_not_supersede_a_candidate
+    target("labs")
+    tags("3.5.0-rc.9", "13.4.0-rc.9", "3.4.0-rc9", "3.4.0-rc.9-old", "3.3.0")
+    out, code = deploy
+
+    assert_equal 0, code, out
+  end
+
+  def test_when_the_tags_cannot_be_read_nothing_is_deployed
+    target("labs")
+    FileUtils.rm_rf(@remote)
+    out, code = deploy
+
+    assert_equal 1, code, out
+    assert_includes out, "retry this job"
+    assert_empty calls
+  end
+
+  # docker-deploy.sh removes a provider's files from the host after its first installation.
+  def test_two_installations_of_one_provider_are_refused_before_any_deploy
+    target("labs")
+    target("labs", env: "second.env")
+    out, code = deploy
+
+    assert_equal 1, code, out
+    assert_includes out, "vendor/deploytargets/labs has 2"
+    assert_empty calls
   end
 
   # An active target that would install nothing is a mistake, not an app without a test server.
