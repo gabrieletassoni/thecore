@@ -18,8 +18,6 @@ require_relative "gitlab_api"
 require_relative "rc_tag"
 
 class ReleaseTag
-  GUIDE = "https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/releasing/host-app-release.md"
-
   attr_reader :tag, :version
 
   def initialize(tag:, sha:, api:, version_file:)
@@ -120,6 +118,6 @@ if $PROGRAM_NAME == __FILE__
   puts "The tag #{tag} is refused, and nothing else runs:"
   refusals.each { |wrong, remedy| puts "", "- #{wrong}", "  #{remedy}" }
   puts "", "Delete the tag #{tag} first (in GitLab: Code > Tags), so that it does not count as a candidate.",
-       "Guide: #{ReleaseTag::GUIDE}"
+       "Guide: #{RELEASE_GUIDE}"
   exit 1
 end

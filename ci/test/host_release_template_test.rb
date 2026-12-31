@@ -13,10 +13,16 @@ require_relative "../scripts/rc_tag"
 class HostReleaseTemplateTest < Minitest::Test
   CHECKS = %w[atom-ci-host-test atom-ci-pins atom-ci-practices atom-ci-security atom-ci-security-summary
               secret_detection semgrep-sast].freeze
-  NIGHTLY = (CHECKS + %w[atom-ci-nightly-security-reports]).sort.freeze
+  # The release file brings two checks of its own, which run at every moment.
+  RELEASE_CHECKS = (CHECKS + %w[atom-ci-licences atom-ci-sbom]).sort.freeze
+  NIGHTLY = %w[atom-ci-nightly-security-reports].freeze
   VALIDATION = "atom-ci-release-tag"
+  BUILD = "atom-ci-rc-build"
+  EVIDENCE = "atom-ci-rc-evidence"
+  DEPLOY = "atom-ci-rc-deploy"
+  RELEASE = [BUILD, EVIDENCE, DEPLOY].freeze
   LINE = %w[host-security.yml host-test.yml host-release.yml].freeze
-  STAGES = "stages: [test, build]\n"
+  STAGES = "stages: [test, build, deploy]\n"
   # What the host apps have in their .gitlab-ci.yml before they adopt the release file.
   NO_TAGS = "#{STAGES}workflow:\n  rules:\n    - if: $CI_COMMIT_TAG\n      when: never\n    - when: always\n".freeze
 
@@ -30,12 +36,22 @@ class HostReleaseTemplateTest < Minitest::Test
   def job_names(...) = pipeline(...).jobs.keys.sort
 
   def test_a_branch_and_a_nightly_have_the_checks_without_the_validation
-    assert_equal CHECKS, job_names(BRANCH)
-    assert_equal NIGHTLY, job_names(SCHEDULE)
+    assert_equal RELEASE_CHECKS, job_names(BRANCH)
+    assert_equal (RELEASE_CHECKS + NIGHTLY).sort, job_names(SCHEDULE)
   end
 
-  def test_a_release_candidate_has_the_validation_and_every_check
-    assert_equal (CHECKS + [VALIDATION]).sort, job_names(tag("3.4.0-rc.1"))
+  # A new version merged into release/3 is a push like any other: nothing builds, stores or deploys.
+  def test_only_a_release_candidate_publishes
+    publishing = lambda do |variables|
+      pipeline(variables).jobs.select { |_name, job| job["script"].to_a.join("\n").match?(%r{ci/bin/(rc-|gitlab-release)|app-compile|docker-deploy}) }.keys.sort
+    end
+
+    [BRANCH, SCHEDULE, BRANCH.merge("CI_PIPELINE_SOURCE" => "web"), tag("3.4.0")].each { |variables| assert_empty publishing.call(variables) }
+    assert_equal RELEASE.sort, publishing.call(tag("3.4.0-rc.1"))
+  end
+
+  def test_a_release_candidate_has_the_validation_every_check_and_the_release_jobs
+    assert_equal (RELEASE_CHECKS + RELEASE + [VALIDATION]).sort, job_names(tag("3.4.0-rc.1"))
   end
 
   # The pipeline exists so that the validation can say what is wrong. GitLab makes none with .pre jobs
@@ -45,7 +61,7 @@ class HostReleaseTemplateTest < Minitest::Test
       status = pipeline(tag(name)).run(failing: [VALIDATION])
 
       assert_equal :failed, status.delete(VALIDATION), name
-      assert_equal CHECKS.to_h { |check| [check, :skipped] }, status.sort.to_h, name
+      assert_equal (RELEASE_CHECKS + RELEASE).sort.to_h { |job| [job, :skipped] }, status.sort.to_h, name
     end
   end
 
@@ -98,6 +114,102 @@ class HostReleaseTemplateTest < Minitest::Test
     assert_equal :skipped, pipeline(tag("3.4.0-rc1"), host: host).run(failing: [VALIDATION])["licences"]
   end
 
+  # --- the image, its evidence and the test server (thecore#70) ---
+
+  def test_no_image_is_built_while_a_blocking_check_is_red
+    blocking = RELEASE_CHECKS - %w[atom-ci-security-summary semgrep-sast] + [VALIDATION]
+
+    blocking.each do |check|
+      status = pipeline(tag("3.4.0-rc.1")).run(failing: [check])
+      assert_equal [:skipped], RELEASE.map { |job| status[job] }.uniq, check
+    end
+  end
+
+  def test_a_report_only_check_does_not_stop_the_image
+    status = pipeline(tag("3.4.0-rc.1")).run(failing: %w[semgrep-sast atom-ci-security-summary])
+
+    assert_equal [:success], RELEASE.map { |job| status[job] }.uniq
+  end
+
+  def test_a_red_check_of_the_host_stops_the_image_too
+    host = <<~YAML
+      #{STAGES}
+      rubocop:
+        stage: test
+        rules:
+          - !reference [.atom-ci-release-candidate, rules]
+        script: [rubocop]
+    YAML
+    status = pipeline(tag("3.4.0-rc.1"), host: host).run(failing: ["rubocop"])
+
+    assert_equal [:skipped], RELEASE.map { |job| status[job] }.uniq
+  end
+
+  def test_each_release_job_waits_for_the_one_before
+    { BUILD => %i[failed skipped skipped], EVIDENCE => %i[success failed skipped], DEPLOY => %i[success success failed] }.each do |job, expected|
+      status = pipeline(tag("3.4.0-rc.1")).run(failing: [job])
+      assert_equal expected, RELEASE.map { |name| status[name] }, job
+    end
+  end
+
+  # Red is red: none of them may fail quietly or wait for a click.
+  def test_a_red_release_job_makes_the_pipeline_red
+    jobs = pipeline(tag("3.4.0-rc.1")).jobs.slice(*RELEASE)
+
+    assert_equal [[false, "on_success"]], jobs.values.map { |job| [job.fetch("allow_failure", false), job["when"]] }.uniq
+  end
+
+  def test_the_release_jobs_run_the_lines_commands
+    jobs = pipeline(tag("3.4.0-rc.1")).jobs
+
+    assert_equal ".atom-ci/ci/bin/rc-image", jobs[BUILD]["script"].last
+    assert_equal ".atom-ci/ci/bin/gitlab-release store --once --tag \"$CI_COMMIT_TAG\"", jobs[EVIDENCE]["script"].last
+    assert_equal [".atom-ci/ci/bin/rc-deploy"], jobs[DEPLOY]["script"]
+  end
+
+  # The files the evidence is made of come from the jobs that write them.
+  def test_the_evidence_job_has_the_artifacts_of_every_report
+    jobs = pipeline(tag("3.4.0-rc.1")).jobs
+    needs = jobs[EVIDENCE]["needs"]
+
+    assert_equal %w[atom-ci-host-test atom-ci-licences atom-ci-rc-build atom-ci-sbom atom-ci-security secret_detection semgrep-sast], needs.sort
+    assert_equal %w[sbom/ security-reports/], jobs[BUILD].dig("artifacts", "paths")
+    assert_equal ["sbom/"], jobs["atom-ci-sbom"].dig("artifacts", "paths")
+    assert_equal ["licences/"], jobs["atom-ci-licences"].dig("artifacts", "paths")
+  end
+
+  def test_the_nightly_reports_have_the_licences_of_the_line
+    needs = pipeline(SCHEDULE).jobs[NIGHTLY.first]["needs"]
+
+    assert_includes needs, { "job" => "atom-ci-licences", "optional" => true }
+  end
+
+  # --- what the host app gives ---
+
+  def test_a_host_app_gives_only_its_name_licence_and_supplier
+    host = <<~YAML
+      variables:
+        ATOM_CI_SBOM_APP_NAME: demo-app
+        ATOM_CI_SBOM_APP_LICENCE: LicenseRef-Demo-Proprietary
+        ATOM_CI_SBOM_SUPPLIER: Demo
+    YAML
+    status = pipeline(tag("3.4.0-rc.1"), host: host).run
+
+    assert_equal (RELEASE_CHECKS + RELEASE + [VALIDATION]).sort, status.keys.sort
+    assert_equal [:success], status.values.uniq
+    assert_equal :skipped, pipeline(tag("3.4.0-rc.1"), host: host).run(failing: ["atom-ci-host-test"])[BUILD]
+  end
+
+  def test_the_licence_gate_blocks
+    assert_equal "blocking", pipeline(BRANCH).jobs["atom-ci-licences"].dig("variables", "ATOM_CI_LICENCE_GATE")
+  end
+
+  def test_a_hosts_own_preparation_runs_before_the_image
+    host = "#{STAGES}.atom-ci-rc-build-prepare:\n  script: [bin/fetch-fonts, bin/fetch-client]\n"
+
+    assert_equal %w[bin/fetch-fonts bin/fetch-client .atom-ci/ci/bin/rc-image], pipeline(tag("3.4.0-rc.1"), host: host).jobs[BUILD]["script"]
+  end
+
   # --- a host app that does not include the release file ---
 
   def test_without_the_release_file_nothing_changes
@@ -105,7 +217,7 @@ class HostReleaseTemplateTest < Minitest::Test
 
     [STAGES, NO_TAGS].each do |host|
       assert_equal CHECKS, job_names(BRANCH, files: files, host: host)
-      assert_equal NIGHTLY, job_names(SCHEDULE, files: files, host: host)
+      assert_equal (CHECKS + NIGHTLY).sort, job_names(SCHEDULE, files: files, host: host)
       %w[3.4.0-rc.1 3.4.0-rc1 3.4.0].each { |name| assert_empty job_names(tag(name), files: files, host: host) }
     end
   end
@@ -126,7 +238,8 @@ class HostReleaseTemplateTest < Minitest::Test
     %w[host-security.yml host-test.yml].each do |file|
       assert_empty template.keys & YAML.safe_load_file(File.expand_path("../gitlab/#{file}", __dir__)).keys, file
     end
-    refute_includes template.keys, "stages"
+    # Only the default of a host without `stages`: a host's own list replaces it.
+    assert_equal %w[test build deploy], template["stages"]
   end
 
   def fetch_line(caller)

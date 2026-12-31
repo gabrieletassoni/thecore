@@ -23,7 +23,8 @@
 #                                     reports as artifacts
 #   atom-ci-security-summary          lists the two templates' findings, orange when there are any
 #   atom-ci-nightly-security-reports  nightly only, stage .post: the day's full set of Security
-#                                     reports (with the host's `licences` job report) as artifact
+#                                     reports (with the licence report: the host's `licences` or the
+#                                     line's `atom-ci-licences`) as artifact
 #
 # The host's release keeps them forever: its build artifacts and release job run ci/bin/security-reports
 # and ci/bin/gitlab-release store (README "Host apps"). The host must not include the SAST and Secret
@@ -180,6 +181,8 @@ atom-ci-nightly-security-reports:
   needs:
     - atom-ci-security
     - job: licences
+      optional: true
+    - job: atom-ci-licences # Instead of the host's own, with ci/gitlab/host-release.yml.
       optional: true
     - job: semgrep-sast
       optional: true

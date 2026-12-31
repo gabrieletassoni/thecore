@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Deploys a host app's release candidate to its test targets (thecore#70, ci/gitlab/host-release.yml),
+# in the app's checkout, with the Thecore images' docker-deploy.sh. A test target is a provider
+# directory vendor/deploytargets/<provider>/ with a docker_dev_host file and one <installation>.env
+# per installation; renaming the host file (docker_dev_host.disabled) turns it off.
+#
+# Environment: CI_COMMIT_TAG (X.Y.Z-rc.N) and what docker-deploy.sh reads (SSH_PRIVATE_KEY,
+# CI_REGISTRY_*, LABS_CREDENTIALS_TOKEN).
+# Exit 0 deployed, or no active test target; 1 a deploy failed; 2 not a release candidate.
+set -euo pipefail
+scripts="$(cd "$(dirname "$0")/../scripts" && pwd)"
+tag="${CI_COMMIT_TAG:-}"
+if ! ruby -r "$scripts/rc_tag.rb" -e 'exit RC_TAG.match?(ARGV[0])' "$tag"; then
+  echo "'$tag' is not a release candidate tag (X.Y.Z-rc.N): nothing to deploy." >&2
+  exit 2
+fi
+guide="$(ruby -r "$scripts/rc_tag.rb" -e 'puts RELEASE_GUIDE')"
+
+shopt -s nullglob
+installations=()
+for host_file in vendor/deploytargets/*/docker_dev_host; do
+  provider="$(dirname "$host_file")"
+  found=("$provider"/*.env)
+  if [ "${#found[@]}" -eq 0 ]; then
+    echo "$provider has a docker_dev_host but no <installation>.env: nothing would be installed there."
+    echo "Add the installation's .env, or rename docker_dev_host to docker_dev_host.disabled, then create the next release candidate."
+    echo "Guide: $guide"
+    exit 1
+  fi
+  installations+=("${found[@]}")
+done
+
+if [ "${#installations[@]}" -eq 0 ]; then
+  echo "No deploy was made: this app has no active test target (vendor/deploytargets/<provider>/docker_dev_host)."
+  echo "The image $tag is published in the registry."
+  exit 0
+fi
+
+echo "Deploying $tag to ${#installations[@]} test installation(s):"
+printf '  %s\n' "${installations[@]#vendor/deploytargets/}"
+if ! TARGETENV=dev THECORE_IMAGE_TAG="$tag" docker-deploy.sh; then
+  echo
+  echo "The deploy failed: $tag is not installed on every test target, so it cannot be accepted."
+  echo "The reason is above. When it is fixed (server reachable, disk space), retry this job: no new tag is needed."
+  echo "Guide: $guide"
+  exit 1
+fi

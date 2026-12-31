@@ -9,6 +9,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/gitlab/atom-ci.yml` | The equivalent GitLab jobs: `atom-ci-lint`, `atom-ci-test`, `atom-ci-sbom`, `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, `atom-ci-licences`, `atom-ci-publish`, `atom-ci-release`, nightly `atom-ci-nightly-security-reports`, plus Secret Detection (blocking), report-only SAST and `atom-ci-security-summary` |
 | `ci/gitlab/host-security.yml` | The security jobs sized for a host app (private ticket 7553): `atom-ci-security`, `atom-ci-practices`, `atom-ci-pins`, Secret Detection (blocking), report-only SAST, `atom-ci-security-summary`, nightly `atom-ci-nightly-security-reports` (see Security, "Host apps: security jobs") |
 | `ci/gitlab/host-release.yml`, `ci/bin/release-tag`, `ci/scripts/{release_tag,rc_tag}.rb` | Release candidates of a host app (GitLab only, thecore#69): `atom-ci-release-tag` validates the tag `X.Y.Z-rc.N`, then the host's checks run, see "Host apps: release candidates" |
+| `ci/bin/rc-image`, `ci/scripts/{rc_image,registry_api}.rb`, `ci/bin/rc-deploy` | The release jobs of a candidate (thecore#70): the image, built once, and the deploy to the test targets |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -133,7 +134,7 @@ Lint files in the ATOM: `.rubocop.yml` inheriting
 | --- | --- | --- | --- |
 | Push / PR | `push`, `pull_request` | branch pipeline | lint, test, sbom, security, practices, pins, licences |
 | Release | push to `release/3`, version tag missing | push to `release/3` changing `lib/**/version.rb` | lint, test, sbom, security, practices, pins, licences, then publish only if all are green |
-| Release candidate, host app | none | tag `X.Y.Z-rc.N`, with `ci/gitlab/host-release.yml` | `atom-ci-release-tag`, then the host's checks: what blocks a push to `release/3` blocks the candidate |
+| Release candidate, host app | none | tag `X.Y.Z-rc.N`, with `ci/gitlab/host-release.yml` | `atom-ci-release-tag`, then the host's checks: what blocks a push to `release/3` blocks the candidate; then image, evidence and test deploy |
 | Nightly | `schedule:` in the caller | pipeline schedule | lint, test, sbom, security, practices, pins, licences, dependencies resolved fresh; then the Security reports are collected (see Security) |
 
 The test job runs the ATOM's minitest suite in `test/dummy` on PostgreSQL (`PG*` variables), adds
@@ -198,12 +199,13 @@ the file (or calls the workflow), drops its own test job (a GitLab `build` with 
 `atom-ci-host-test` instead), runs the job once and commits `.coverage-floor.yml` with the values it
 printed. New host apps get it from the generators from their first commit.
 
-## Host apps: release candidates (GitLab, thecore#69)
+## Host apps: release candidates (GitLab, thecore#69, thecore#70)
 
 A Maintainer starts a release candidate (rc) of a host app by creating the tag `X.Y.Z-rc.N` on
 `release/3`. With the line's release file its pipeline validates the tag first, then runs every check
-again. The steps for a person are in the Workspace guide, "Releasing a host app". Building the image,
-the test deploy and the promotion to stable are not in this file yet (spec thecore#68).
+again, builds the image, stores the release evidence and updates the test server. Merging a new version
+into `release/3` runs the checks and publishes nothing. The steps for a person are in the Workspace
+guide, "Releasing a host app". The promotion to stable is not in this file yet (spec thecore#68).
 
 ```yaml
 include:
@@ -211,11 +213,16 @@ include:
   - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
   - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-test.yml
   - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-release.yml
+
+variables:
+  ATOM_CI_SBOM_APP_NAME: demo-app
+  ATOM_CI_SBOM_APP_LICENCE: LicenseRef-Demo-Proprietary # SPDX id or expression
+  ATOM_CI_SBOM_SUPPLIER: Demo                           # default Bancolini
 ```
 
 | Tag | Pipeline |
 | --- | --- |
-| `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks |
+| `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks, then the release jobs |
 | meant as a candidate but malformed (`3.4.0-rc1`, `v3.4.0-rc.1`: a number, then "rc" as a word of its own) | `atom-ci-release-tag` is red, the checks are skipped |
 | any other, a stable `X.Y.Z` included | none |
 
@@ -225,21 +232,45 @@ says another version, or the tag `X.Y.Z` already exists. A tag in the right form
 does not answer it is red too, and says that the tag was not checked. It reads GitLab with the job's
 own token, which can list a commit's branches from GitLab 19.4 on.
 
+The file adds two checks, `atom-ci-sbom` and `atom-ci-licences` (blocking), to every branch pipeline and
+candidate, and three release jobs to a candidate only:
+
+| Job | Does | Red when |
+| --- | --- | --- |
+| `atom-ci-rc-build` (`ci/bin/rc-image`) | builds and pushes `backend:X.Y.Z-rc.N` with the Thecore images' `app-compile.sh`; the app inside says `X.Y.Z` | the build fails, the gem SBOM is missing, or the tag was already built from another commit |
+| `atom-ci-rc-evidence` (`ci/bin/gitlab-release store --once`) | stores the SBOMs, the test and Security reports in the packages `sbom`, `test-reports` and `security-reports`, version `X.Y.Z-rc.N`; no GitLab Release | a file is already stored with other content: nothing is stored |
+| `atom-ci-rc-deploy` (`ci/bin/rc-deploy`) | installs the candidate on every test target, `vendor/deploytargets/<provider>/` with a `docker_dev_host` and one `.env` per installation; without one it says that no deploy was made and is green | a deploy fails, or a target has no `.env` |
+
+The build is in stage `build` without `needs`: it starts when every job of the stages before is green, the
+host's own included. Each job can be retried alone, without a new tag. A build run again finds its image
+in the registry and keeps it, since it may be the one under test: it only writes the image SBOM and scan
+again, or takes them from the evidence already stored. The commit of a candidate is kept in the package
+`release-candidate`, so a tag deleted and made again on another commit is refused.
+
 What the host app provides:
 
+- its name, licence and supplier, as the global variables above. A build that needs more than the
+  checkout redefines `.atom-ci-rc-build-prepare` with its own `script:`; a bundle that needs a client
+  library extends `atom-ci-sbom`, as it does `atom-ci-host-test`;
+- **no `sbom`, `licences`, build, release or deploy job of its own**: they would publish next to the
+  line's;
+- if it has its own `stages:`, `test`, `build` and `deploy` in this order. Whatever must be green before
+  the image goes in a stage before `build`;
+- the CI variables of the build and the deploy (`BUNDLE_*`, `SSH_PRIVATE_KEY`, `LABS_CREDENTIALS_TOKEN`)
+  available to its tags: a protected variable needs the tag `*-rc.*` protected;
 - the four includes above, from the same ref. The checks a candidate runs come from the other files:
   with the release file alone GitLab makes no pipeline;
 - **no `workflow:` of its own.** The file brings the one that gives candidates a pipeline and no other
   tag. A host's `workflow: rules:` replaces it, and the usual "never on tags" there means that a
   candidate runs nothing;
 - the version `X.Y.Z` in the file `version`, or in the one the global variable
-  `ATOM_CI_SBOM_APP_VERSION_FILE` names;
-- in each check of its own that a candidate must run too (`sbom`, `licences`, rubocop), the shared rule
+  `ATOM_CI_SBOM_APP_VERSION_FILE` names (the build and the deploy read only `version`);
+- in each check of its own that a candidate must run too (rubocop), the shared rule
   before the others. A job with its own `needs` also lists the validation as optional, or it starts
   without waiting:
 
   ```yaml
-  sbom:
+  rubocop:
     needs:
       - job: atom-ci-release-tag
         optional: true

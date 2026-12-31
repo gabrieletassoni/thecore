@@ -72,6 +72,16 @@ class GitlabPipeline
     body = @config.fetch(name)
     Array(body["extends"]).map { |parent| job(parent) }.reduce({}) { |a, b| deep_merge(a, b) }
                           .then { |base| deep_merge(base, body.except("extends")) }
+                          .then { |merged| merged.merge(merged.slice("before_script", "script").transform_values { |v| commands(v) }) }
+  end
+
+  # A script's lines, with the `!reference`s to other jobs' scripts in their place.
+  def commands(value)
+    case value
+    when Reference then commands(@config.dig(*value.path) || raise("no #{value.path}"))
+    when Array then value.flat_map { |line| commands(line) }
+    else [value]
+    end
   end
 
   def rules(value)
