@@ -19,6 +19,18 @@ class GitlabApi
 
   def project_url = "#{@api}/projects/#{URI.encode_www_form_component(@project)}"
 
+  # A file of the project's Generic package registry.
+  def package_url(package, version, file) = "#{project_url}/packages/generic/#{package}/#{version}/#{file}"
+
+  # The bytes of a package file, nil when GitLab has none; any other answer is a Failure.
+  def package_file(package, version, file)
+    response = request(Net::HTTP::Get, package_url(package, version, file))
+    return if response.is_a?(Net::HTTPNotFound)
+    raise Failure, "Reading #{file} in package #{package} #{version} failed: HTTP #{response.code} #{response.body.to_s[0, 300]}" unless response.is_a?(Net::HTTPSuccess)
+
+    response.body.to_s.b
+  end
+
   def request(klass, url, body = nil, headers = {}, attempts: 3, redirects: 3)
     uri = URI(url)
     req = klass.new(uri)

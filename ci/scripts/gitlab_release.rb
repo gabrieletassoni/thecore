@@ -28,6 +28,8 @@
 #   --report-checksums              every JUnit and Security report also gets <stored name>.sha256
 #                                   in its package, linked from the Release (an Installation's
 #                                   Release, private ticket 7589); the SBOMs always have theirs
+#   --once                          with store (a release candidate's evidence, thecore#70): when a
+#                                   file is already stored with other content, stop before storing any
 #
 # Both commands are safe to re-run: a file the package already has with the same sha256 is not
 # uploaded again, an existing Release only gets the links it lacks. GitLab: CI_API_V4_URL, CI_PROJECT_ID
@@ -36,12 +38,13 @@
 # `store` uploads to `sbom-dry-run` / `test-reports-dry-run` / `security-reports-dry-run` and
 # `release` does nothing.
 #
-# Exit 0 done, 1 GitLab refused or a file is missing, 2 usage error.
+# Exit 0 done, 1 GitLab refused, a file is missing or (--once) is stored with other content, 2 usage error.
 require "digest"
 require "json"
 require "open3"
 require "optparse"
 require_relative "gitlab_api"
+require_relative "rc_tag"
 
 class GitlabRelease
   Failure = GitlabApi::Failure
@@ -51,7 +54,7 @@ class GitlabRelease
   attr_reader :name, :version, :tag
 
   def initialize(name:, version:, sbom_dir:, junit_dir:, ref:, description:, security_dir: "security-reports",
-                 tag: nil, report_checksums: false, env: ENV, out: $stdout)
+                 tag: nil, report_checksums: false, once: false, env: ENV, out: $stdout)
     @name = name
     @version = version
     @tag = tag || version
@@ -61,6 +64,7 @@ class GitlabRelease
     @ref = ref
     @description = description
     @report_checksums = report_checksums
+    @once = once
     @env = env
     @out = out
     @api = GitlabApi.new(env)
@@ -90,9 +94,11 @@ class GitlabRelease
   end
 
   # A report's name in its package and on the Release: <name>-<version>-<file>.
-  def asset_name(path) = "#{name}-#{version}-#{File.basename(path)}"
+  def self.asset_name(name, version, path) = "#{name}-#{version}-#{File.basename(path)}"
+  def asset_name(path) = self.class.asset_name(name, version, path)
 
   def store
+    refuse_changed_files if @once
     assets.each do |pkg, source, file|
       url = package_url(pkg, file)
       body = source.read
@@ -128,6 +134,24 @@ class GitlabRelease
 
   private
 
+  # GitLab takes a second file under the same name and serves the newest one: nothing is stored when a
+  # file would replace different content, or when GitLab does not say what is there.
+  def refuse_changed_files
+    changed = assets.select do |pkg, source, file|
+      stored = @api.package_file(pkg, tag, file)
+      stored && stored != source.read.b
+    end
+    return if changed.empty?
+
+    raise Failure, <<~MESSAGE
+      The evidence of #{tag} is already stored with other content, and it never changes. Nothing was stored. Different now:
+      #{changed.map { |pkg, _source, file| "  #{file} (package #{pkg})" }.join("\n")}
+      A check was run again after the evidence was stored, or the tag was made a second time.
+      Create the next release candidate: its pipeline stores its own evidence.
+      Guide: #{RELEASE_GUIDE}
+    MESSAGE
+  end
+
   # Every other CycloneDX file in the SBOM dir (a host app's image SBOM, from thecore_devcontainer's
   # docker-build.sh) with its .sha256, both under their own names: the .sha256 names its file.
   def other_sboms(gem_sbom)
@@ -151,7 +175,7 @@ class GitlabRelease
 
   def request(...) = @api.request(...)
 
-  def package_url(pkg, file) = "#{project_url}/packages/generic/#{pkg}/#{tag}/#{file}"
+  def package_url(pkg, file) = @api.package_url(pkg, tag, file)
 
   def create_release(links)
     raise Failure, "No --ref (CI_COMMIT_SHA) to create tag #{tag} on" if @ref.to_s.empty?
@@ -197,11 +221,12 @@ if $PROGRAM_NAME == __FILE__
       o.on("--ref REF") { |v| options[:ref] = v }
       o.on("--description TEXT") { |v| options[:description] = v }
       o.on("--report-checksums") { options[:report_checksums] = true }
+      o.on("--once") { options[:once] = true }
     end.parse!(ARGV)
     raise OptionParser::InvalidArgument, "command must be store or release" unless %w[store release].include?(command)
   rescue OptionParser::ParseError => e
     warn "#{e.message}\nUsage: ruby #{File.basename(__FILE__)} store|release [--name N --version V] [--tag T] [--sbom-dir D] " \
-         "[--junit-dir D] [--security-dir D] [--ref SHA] [--description TEXT] [--report-checksums]"
+         "[--junit-dir D] [--security-dir D] [--ref SHA] [--description TEXT] [--report-checksums] [--once]"
     exit 2
   end
   unless options[:name] && options[:version]

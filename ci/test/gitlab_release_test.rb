@@ -265,6 +265,54 @@ class GitlabReleaseTest < Minitest::Test
     refute_includes out, "pat-secret"
   end
 
+  # --- a release candidate's evidence (thecore#70): stored once, under the candidate's version ---
+
+  CANDIDATE = %w[--tag 1.2.3-rc.1 --once].freeze
+
+  def test_once_stores_the_evidence_under_the_candidates_version_and_again_with_the_same_content
+    2.times do
+      out, code = run_script("store", *CANDIDATE)
+      assert_equal 0, code, out
+    end
+
+    assert_equal %w[sbom/1.2.3-rc.1/demo_atom-1.2.3.cdx.json sbom/1.2.3-rc.1/demo_atom-1.2.3.cdx.json.sha256
+                    test-reports/1.2.3-rc.1/demo_atom-1.2.3-TEST-all.xml], @gitlab.packages.keys.sort
+    assert_equal 3, @gitlab.requests.count { |r| r[:method] == "PUT" }
+    assert_empty @gitlab.releases
+  end
+
+  # GitLab accepts a second file under the same name by default, and serves the newest.
+  def test_once_stops_on_different_content_and_stores_nothing
+    run_script("store", *CANDIDATE)
+    before = @gitlab.packages.dup
+    File.write(File.join(@dir, "tmp/junit/TEST-all.xml"), "<testsuites>changed</testsuites>")
+    add_security_reports
+    out, code = run_script("store", *CANDIDATE)
+
+    assert_equal 1, code, out
+    assert_includes out, "demo_atom-1.2.3-TEST-all.xml"
+    assert_includes out, "next release candidate"
+    assert_includes out, "host-app-release.md"
+    assert_equal before, @gitlab.packages
+  end
+
+  def test_once_completes_an_upload_that_stopped_halfway
+    run_script("store", *CANDIDATE)
+    @gitlab.packages.delete("test-reports/1.2.3-rc.1/demo_atom-1.2.3-TEST-all.xml")
+    out, code = run_script("store", *CANDIDATE)
+
+    assert_equal 0, code, out
+    assert_equal 3, @gitlab.packages.size
+  end
+
+  def test_once_does_not_take_a_refused_reading_for_a_missing_file
+    @gitlab.refuse = 403
+    out, code = run_script("store", *CANDIDATE)
+
+    assert_equal 1, code, out
+    assert_empty(@gitlab.requests.select { |r| r[:method] == "PUT" })
+  end
+
   def test_unknown_command_is_a_usage_error
     _out, code = run_script("publish")
 

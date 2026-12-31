@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Builds and pushes the image of a host app's release candidate, once (thecore#70,
+# ci/gitlab/host-release.yml). Environment, retries and exit statuses: ci/scripts/rc_image.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/rc_image.rb" "$@"
