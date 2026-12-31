@@ -18,7 +18,6 @@ require_relative "gitlab_api"
 require_relative "rc_tag"
 
 class ReleaseTag
-  RELEASE_BRANCH = "release/3"
   GUIDE = "https://github.com/gabrieletassoni/thecore_devcontainer/blob/release/3/workspace-guide/releasing/host-app-release.md"
 
   attr_reader :tag, :version
@@ -114,7 +113,7 @@ if $PROGRAM_NAME == __FILE__
     exit 1
   end
   if refusals.empty?
-    puts "#{tag} is a release candidate of #{release_tag.version}: its commit is on #{ReleaseTag::RELEASE_BRANCH}, " \
+    puts "#{tag} is a release candidate of #{release_tag.version}: its commit is on #{RELEASE_BRANCH}, " \
          "the version file agrees and #{release_tag.version} is not released yet."
     exit 0
   end

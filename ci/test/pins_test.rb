@@ -13,7 +13,7 @@ class PinsTest < Minitest::Test
   JOB = File.expand_path("../bin/pins", __dir__)
   PRIVATE = "https://gems.example.invalid/"
   # No CI branch unless a test sets one, and no git repo: the branch is unknown.
-  CLEAN = { "CI_COMMIT_BRANCH" => nil, "GITHUB_BASE_REF" => nil, "GITHUB_REF_NAME" => nil, "GITHUB_REF_TYPE" => nil }.freeze
+  CLEAN = { "CI_COMMIT_BRANCH" => nil, "CI_COMMIT_TAG" => nil, "GITHUB_BASE_REF" => nil, "GITHUB_REF_NAME" => nil, "GITHUB_REF_TYPE" => nil }.freeze
 
   def setup = @dir = Dir.mktmpdir
   def teardown = FileUtils.rm_rf(@dir)
@@ -244,6 +244,14 @@ class PinsTest < Minitest::Test
 
     atom %(spec.add_dependency "thecore_settings", ">= 4.0.0.pre.1", "< 5")
     assert_green("CI_COMMIT_BRANCH" => "release/4")
+  end
+
+  # A release candidate's commit is on release/3, and what is green there is green on its tag.
+  def test_the_pre_release_form_is_green_on_a_release_candidate
+    host(%(gem "model_driven_api", ">= 3.0.0.pre.1", "< 4"))
+
+    assert_green("CI_COMMIT_TAG" => "3.4.0-rc.1")
+    assert_refused "this is no branch", env: { "CI_COMMIT_TAG" => "3.4.0" }
   end
 
   def test_the_pre_release_form_is_refused_on_any_other_branch_or_a_tag

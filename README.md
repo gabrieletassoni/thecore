@@ -180,7 +180,7 @@ The base commit (`ci/bin/coverage-floor-base`, fetched when the shallow checkout
 | GitHub pull request | the pull request's base |
 | Push to the default branch | the commit before the push |
 | Default branch without a push (schedule, started by hand) | the parent commit |
-| Release candidate's tag (GitLab) | the parent commit |
+| Release candidate's tag (GitLab) | the last stable version (the highest tag `X.Y.Z`); the parent commit when there is none or it has no floor |
 | Any other branch, both platforms (GitLab has no merge request pipeline here) | the merge base with the default branch |
 
 On a branch the base is where it left the default branch, or last merged it, so a lowered floor is red
@@ -216,7 +216,7 @@ include:
 | Tag | Pipeline |
 | --- | --- |
 | `X.Y.Z-rc.N`, N from 1 | `atom-ci-release-tag`, then the checks |
-| meant as a candidate but malformed (`3.4.0-rc1`, `v3.4.0-rc.1`: "rc" as a word of its own) | `atom-ci-release-tag` is red, the checks are skipped |
+| meant as a candidate but malformed (`3.4.0-rc1`, `v3.4.0-rc.1`: a number, then "rc" as a word of its own) | `atom-ci-release-tag` is red, the checks are skipped |
 | any other, a stable `X.Y.Z` included | none |
 
 `atom-ci-release-tag` (`ci/bin/release-tag`, stage `.pre`) refuses the tag, with the remedy and the

@@ -10,8 +10,6 @@
 #   ruby moment.rb   -> prints the moment; exits 2 outside both CIs rather than guess.
 require_relative "rc_tag"
 
-RELEASE_BRANCH = "release/3"
-
 moment =
   if ENV["GITHUB_ACTIONS"] == "true"
     event = ENV.fetch("GITHUB_EVENT_NAME", "")

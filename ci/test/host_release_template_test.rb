@@ -41,7 +41,7 @@ class HostReleaseTemplateTest < Minitest::Test
   # The pipeline exists so that the validation can say what is wrong. GitLab makes none with .pre jobs
   # only, so the checks are in it and the red validation skips them.
   def test_a_malformed_candidate_has_a_pipeline_that_stops_at_the_validation
-    %w[3.4.0-rc1 3.4.0-rc.0 3.4.0-rc v3.4.0-rc.1 3.4-rc.1 3.4.0-RC.1 3.4.0rc1 rc.1 release-3.4.0-rc.1].each do |name|
+    %w[3.4.0-rc1 3.4.0-rc.0 3.4.0-rc v3.4.0-rc.1 3.4-rc.1 3.4.0-RC.1 3.4.0rc1 3.4.0+rc.1 3.4.0-rcv1 release-3.4.0-rc.1].each do |name|
       status = pipeline(tag(name)).run(failing: [VALIDATION])
 
       assert_equal :failed, status.delete(VALIDATION), name
@@ -50,7 +50,7 @@ class HostReleaseTemplateTest < Minitest::Test
   end
 
   def test_a_stable_tag_and_any_other_tag_run_nothing
-    %w[3.4.0 v3.4.0 3.4.0-beta.1 archive/old search-fix 3.4.0-arc.1].each { |name| assert_empty job_names(tag(name)), name }
+    %w[3.4.0 v3.4.0 3.4.0-beta.1 archive/old search-fix 3.4.0-arc.1 archive-rc-notes rc 3.4.0-rcov].each { |name| assert_empty job_names(tag(name)), name }
   end
 
   def test_every_well_formed_candidate_matches_the_pattern_of_the_file

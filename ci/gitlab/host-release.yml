@@ -25,10 +25,10 @@
 # A candidate is the `release` moment (ci/scripts/moment.rb): what blocks a push to release/3 blocks it.
 
 variables:
-  # A tag meant as a release candidate: "rc" as a word of its own, in any case. Looser than the right
+  # A tag meant as a release candidate: a number, then "rc" as a word of its own, in any case. Looser than the right
   # form on purpose (ci/scripts/rc_tag.rb): a mistyped tag must get the validation's message, not
   # silence. The rules of the line's other host files read it, and are never true without this file.
-  ATOM_CI_RC_TAG: '/(^|[\d._-])rc([\d._-]|$)/i'
+  ATOM_CI_RC_TAG: '/\d[._+-]?rc([\dv._-]|$)/i'
 
 workflow:
   rules:

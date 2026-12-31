@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rubygems"
+require_relative "rc_tag"
 
 # The check of ci/bin/pins (thecore#54, thecore_devcontainer#67 point 7): host apps and ATOMs pin
 # ATOMs one way.
@@ -268,11 +269,11 @@ if $PROGRAM_NAME == __FILE__
     exit 2
   end
 
-  # The branch under test: GitLab's branch pipeline, GitHub's pull request target or pushed branch,
+  # The branch under test: GitLab's branch pipeline (release/3 for a release candidate's tag), GitHub's pull request target or pushed branch,
   # else the local checkout's.
   def ci_branch
     present = ->(name) { (v = ENV.fetch(name, "").strip).empty? ? nil : v }
-    present.("CI_COMMIT_BRANCH") || present.("GITHUB_BASE_REF") ||
+    present.("CI_COMMIT_BRANCH") || (RELEASE_BRANCH if present.("CI_COMMIT_TAG")&.match?(RC_TAG)) || present.("GITHUB_BASE_REF") ||
       (ENV["GITHUB_REF_TYPE"] == "branch" && present.("GITHUB_REF_NAME")) ||
       `git branch --show-current 2>/dev/null`.strip.then { |s| s.empty? ? nil : s }
   rescue SystemCallError
