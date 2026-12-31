@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Conformance job of a host app (thecore#73, ci/gitlab/host-security.yml): the app releases only through
+# the line's ci/gitlab/host-release.yml. No bundle, no network, no token. What it reads, options and
+# exit statuses: ci/scripts/conformance.rb.
+set -euo pipefail
+exec ruby "$(dirname "$0")/../scripts/conformance.rb" "$@"

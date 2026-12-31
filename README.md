@@ -12,6 +12,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/rc-image`, `ci/scripts/{rc_image,registry_api}.rb`, `ci/bin/rc-deploy` | The release jobs of a candidate (thecore#70): the image, built once, and the deploy to the test targets |
 | `ci/bin/promote`, `ci/scripts/promote.rb` | The promotion of a tested candidate to stable (thecore#71, ADR 0021), started by hand: the same image as `X.Y.Z`, its evidence, then the stable tag and its GitLab Release |
 | `ci/bin/production-deploy`, `ci/scripts/{promoted_check,promotion}.rb`, `ci/lib/deploy-targets.sh` | The production deploy of a promoted stable tag (thecore#72), started by hand: checks the tag's creator and the image's digest, then installs the image already published |
+| `ci/bin/conformance`, `ci/scripts/{conformance,release_commands}.rb`, `ci/conformance.yml` | Conformance check of host apps (thecore#73): they release only through `ci/gitlab/host-release.yml`; the file holds the line's setting |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -328,7 +329,7 @@ released before it no longer count as promoted. The job needs the tags `X.Y.Z` p
   checkout redefines `.atom-ci-rc-build-prepare` with its own `script:`; a bundle that needs a client
   library extends `atom-ci-sbom`, as it does `atom-ci-host-test`;
 - **no `sbom`, `licences`, build, release or deploy job of its own**: they would publish next to the
-  line's;
+  line's. `atom-ci-conformance` is red on a build, release or deploy job (see "Conformance");
 - if it has its own `stages:`, `test`, `build` and `deploy` in this order. Whatever must be green before
   the image goes in a stage before `build`;
 - the CI variables of the build and the deploy (`BUNDLE_*`, `SSH_PRIVATE_KEY`, `LABS_CREDENTIALS_TOKEN`)
@@ -359,6 +360,38 @@ released before it no longer count as promoted. The job needs the tags `X.Y.Z` p
 
 On a candidate a red `secret_detection` skips `atom-ci-security-summary`: file and line are in that
 job's artifact. A host app that does not include the file runs nothing on tags, as before.
+
+### Conformance
+
+`atom-ci-conformance` (`ci/bin/conformance`, thecore#73) checks in every host app's pipeline that the app
+releases only through the line. It comes with `ci/gitlab/host-security.yml`, which every host app includes,
+so an app gets it with no change. It needs no bundle, network or token.
+
+| The app | Result |
+| --- | --- |
+| includes `ci/gitlab/host-release.yml`, and no job of its own releases | green |
+| includes it, and a job of its own still releases | **red**: the log names each job, what gave it away and the remedy |
+| does not include it yet | a report in the log, green |
+| does not include it, with the line's setting on | **red** |
+
+**The setting** is `block_every_app` in `ci/conformance.yml`, `false` for now. It is switched on when the last
+host app has moved (thecore#75). It is a file of the line and not a CI variable, so no app can change it.
+
+A job releases when it
+
+- builds or pushes an image: `app-compile.sh`, `docker build`, `docker push` and the like;
+- stores release evidence, creates a Release or makes a version tag: `gitlab-release`, `release-cli`, `glab release`, `git tag`, `git push`
+  of tags, a write to those pages of GitLab's API, the keyword `release:`;
+- deploys: `docker-deploy.sh`, `kubectl`, `helm`, Docker over `ssh` and the like, the keyword `environment:`;
+- runs one of the line's release commands, or replaces the script of one of the line's release jobs.
+
+It follows `extends`, `!reference`, anchors, the repo's own included files and child pipelines, and the
+shell scripts that a job runs. What a build needs first is not reported: put it in
+`.atom-ci-rc-build-prepare`. A hidden job that no job uses is not checked.
+
+It reads text and runs nothing, so it keeps the mechanisms from drifting apart, but does not stop someone who
+hides a release. An include from another project or server is named in the log as not checked. Exit
+status: 0 conforms or report only, 1 it does not, 2 the configuration can't be read.
 
 ## Gem SBOM
 
@@ -517,7 +550,7 @@ include:
   - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/gitlab/host-security.yml
 ```
 
-It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), `atom-ci-pins` (see Pins), the SAST (report-only)
+It brings `atom-ci-security` (`ci/bin/security`), `atom-ci-practices` (see Practices), `atom-ci-pins` (see Pins), `atom-ci-conformance` (see "Conformance"), the SAST (report-only)
 and Secret Detection (blocking) templates (the host drops its own includes of them and any `SAST_DISABLED` /
 `SECRET_DETECTION_DISABLED` on schedules), `atom-ci-security-summary` and, at nightly,
 `atom-ci-nightly-security-reports` (stage `.post`, needs the host's own `licences` or the line's `atom-ci-licences`, both optional).
