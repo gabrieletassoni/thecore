@@ -11,7 +11,7 @@ require_relative "support/gitlab_pipeline"
 require_relative "../scripts/rc_tag"
 
 class HostReleaseTemplateTest < Minitest::Test
-  CHECKS = %w[atom-ci-host-test atom-ci-pins atom-ci-practices atom-ci-security atom-ci-security-summary
+  CHECKS = %w[atom-ci-conformance atom-ci-host-test atom-ci-pins atom-ci-practices atom-ci-security atom-ci-security-summary
               secret_detection semgrep-sast].freeze
   # The release file brings two checks of its own, which run at every moment.
   RELEASE_CHECKS = (CHECKS + %w[atom-ci-licences atom-ci-sbom]).sort.freeze

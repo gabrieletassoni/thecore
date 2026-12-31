@@ -18,6 +18,9 @@
 #                                     security-reports/ (artifact)
 #   atom-ci-practices                 ci/bin/practices (ADR 0020), blocking
 #   atom-ci-pins                      ci/bin/pins (thecore#54): ATOMs pinned one way, blocking
+#   atom-ci-conformance               ci/bin/conformance (thecore#73): the app releases only through
+#                                     ci/gitlab/host-release.yml; blocks an app that includes it, reports
+#                                     for the others until ci/conformance.yml says otherwise
 #   secret_detection                  GitLab template, blocking on any finding (private ticket 7825)
 #   semgrep-sast                      GitLab template, report-only (allow_failure); both keep their JSON
 #                                     reports as artifacts
@@ -105,6 +108,17 @@ atom-ci-pins:
       optional: true
   script:
     - .atom-ci/ci/bin/pins
+
+# Conformance (thecore#73): no release job of the app's own next to the line's. Here because every host
+# app includes this file, those not on ci/gitlab/host-release.yml yet too.
+atom-ci-conformance:
+  extends: .atom-ci-host
+  stage: test
+  needs:
+    - job: atom-ci-release-tag
+      optional: true
+  script:
+    - .atom-ci/ci/bin/conformance
 
 # Scanners (GitLab templates; on CE they exit 0 whatever they find): SAST only reports, Secret
 # Detection blocks. Template jobs keep their own `extends`: the shared rules come in by !reference. Every branch pipeline, the

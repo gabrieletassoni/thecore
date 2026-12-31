@@ -1,0 +1,6 @@
+# Conformance check of the ATOM CI line atom-ci/v3 (ci/bin/conformance, thecore#73): host apps release
+# only through ci/gitlab/host-release.yml. An app that includes that file is always held to it.
+
+# false: an app that does not include it yet gets a report and stays green. true: it is red. Switched on
+# after the last host app has moved (thecore#75). Here, not a CI variable: no app can change it.
+block_every_app: false
