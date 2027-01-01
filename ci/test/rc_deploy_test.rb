@@ -113,6 +113,17 @@ class RcDeployTest < Minitest::Test
     assert_empty calls
   end
 
+  # GitLab's runner clones as root and the job runs as another user: git then ignores the checkout. The
+  # variable is git's own way to simulate it, and applies to the local "origin" too: that one is trusted.
+  def test_a_checkout_of_another_user_is_deployed
+    target("labs")
+    write(@bin, "gitconfig", "[safe]\n\tdirectory = #{File.realpath(@remote)}/.git\n")
+    out, code = deploy("GIT_TEST_ASSUME_DIFFERENT_OWNER" => "1", "GIT_CONFIG_GLOBAL" => File.join(@bin, "gitconfig"))
+
+    assert_equal 0, code, out
+    assert_equal ["dev 3.4.0-rc.2 #{File.realpath(@dir)}"], calls
+  end
+
   # docker-deploy.sh removes a provider's files from the host after its first installation.
   def test_two_installations_of_one_provider_are_refused_before_any_deploy
     target("labs")

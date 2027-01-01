@@ -30,7 +30,9 @@ if [ "${#installations[@]}" -eq 0 ]; then
   exit 0
 fi
 
-if ! remote_tags="$(git ls-remote --tags --refs origin "refs/tags/${tag%-rc.*}-rc.*")"; then
+# The checkout may belong to another user than the job's (GitLab's runner clones as root): git would
+# ignore it, its `origin` included.
+if ! remote_tags="$(git -c safe.directory='*' ls-remote --tags --refs origin "refs/tags/${tag%-rc.*}-rc.*")"; then
   echo "The tags of this project could not be read, so nothing was deployed: retry this job."
   exit 1
 fi
