@@ -58,7 +58,7 @@ class PromotedCheck
 
   def refuse_other_token
     @promoter = json("#{@api.api_url}/user", "Reading the promotion token's user")
-    return if @promoter["bot"] && @promoter["username"].match?(/\Agroup_\d+_bot/)
+    return if @promoter["bot"] && @promoter["username"].match?(Promotion::GROUP_BOT)
 
     raise Refusal, ["ATOM_CI_PROMOTION_TOKEN is a token of #{@promoter['username']}, not a group access token.",
                     "Start this job without giving that variable. If the group's variable is wrong, ask an Owner of the group to correct it."]
@@ -81,7 +81,7 @@ class PromotedCheck
     name = author ? author["username"] : "a deleted user"
     wrong = "the #{what} #{@tag} was made by #{name}, not by the promotion (#{@promoter['username']})."
     # The user of a former token: deleting the tag would delete a genuine Release.
-    if author.nil? || author["username"].match?(/\Agroup_\d+_bot/)
+    if author.nil? || author["username"].match?(Promotion::GROUP_BOT)
       raise Refusal, [wrong, "If the promotion token was replaced since, #{@tag} may be a genuine release, but this job can no longer tell: leave " \
                              "it as it is. #{Promotion::NEXT_VERSION}"]
     end

@@ -80,6 +80,13 @@ class ProtectionAuditTest < Minitest::Test
     end
   end
 
+  # The rules for every tag still let Maintainers create these: nothing to correct.
+  def test_a_stricter_rule_for_other_tags_is_green
+    @gitlab.protected_tags.merge!("archive/*" => NO_ONE, "old-*" => [])
+
+    assert_green
+  end
+
   # --- release/3 ---
 
   def test_a_release_branch_without_protection_is_reported
@@ -137,18 +144,27 @@ class ProtectionAuditTest < Minitest::Test
     candidate("3.9.0-rc.1")
     @gitlab.tags["3.10.0"] = "deadbeef"
 
-    assert_red "dev/app: the stable tag 3.10.0 has no Release", "atom-ci-promote", "delete the tag 3.10.0", "Code > Tags"
+    # Perhaps an interrupted promotion, which starting it again finishes.
+    assert_red "dev/app: the stable tag 3.10.0 has no Release", "start the job atom-ci-promote again", "If someone made the tag by hand, delete it"
   end
 
-  def test_a_stable_tag_whose_release_no_promotion_made_is_reported
+  def test_a_stable_tag_released_by_a_person_is_reported
     candidate("3.9.0-rc.1")
     promoted("3.9.0", author: PERSON)
+
+    assert_red "the Release of the stable tag 3.9.0 was made by mrossi", "Delete the tag 3.9.0", "Code > Tags", "no higher version is stable"
+  end
+
+  # The promotion made it and someone edited it: deleting the tag would delete a genuine release.
+  def test_a_release_that_lost_its_record_is_reported_without_deleting_it
+    candidate("3.9.0-rc.1")
     promoted("3.9.1", candidate: "3.9.0-rc.1")
     promoted("3.9.2")
     @gitlab.releases["3.9.2"]["description"] = "Tests green"
 
-    out = assert_red "the Release of the stable tag 3.9.0 was made by mrossi"
+    out = assert_red "Do not delete the tag", "- Release candidate: `3.9.2-rc.N`", "- Image digest: `sha256:"
     %w[3.9.1 3.9.2].each { |version| assert_includes out, "the Release of the stable tag #{version} does not record its promotion" }
+    refute_includes out, "Delete the tag"
   end
 
   # The bot of a token that was replaced, or whose user GitLab deleted since: a genuine release.
@@ -229,6 +245,15 @@ class ProtectionAuditTest < Minitest::Test
     end
   end
 
+  def test_an_access_level_without_a_value_does_not_stop_the_audit
+    two_projects do |app, _other|
+      app.protected_tags["*"] = [FakeGitlab.role(40).merge("access_level" => nil)]
+      app.protected_branches["release/3"] = [FakeGitlab.role(0).merge("access_level" => nil)]
+
+      assert_red "dev/app: not audited", "dev/other: the tags `*`", projects: %w[dev/app dev/other]
+    end
+  end
+
   def test_without_projects_it_is_a_usage_error
     [[" "], ["--all"], ["dev/app", "-v"]].each do |list|
       out, code = audit(*list)
@@ -242,7 +267,7 @@ class ProtectionAuditTest < Minitest::Test
 
   def test_a_missing_token_is_an_error_even_with_the_jobs_other_tokens
     [nil, "", " "].each do |token|
-      assert_red "ATOM_CI_AUDIT_TOKEN is not set", "Maintainer", "read_api",
+      assert_red "ATOM_CI_AUDIT_TOKEN is not set", "Maintainer", "read_api", "host-app-release.md",
                  env: { "ATOM_CI_AUDIT_TOKEN" => token, "ATOM_CI_GITLAB_TOKEN" => "job-secret" }
     end
     assert_empty @gitlab.requests
@@ -253,6 +278,11 @@ class ProtectionAuditTest < Minitest::Test
 
     assert_equal [["audit-secret", nil]], @gitlab.requests.map { |request| request[:headers].values_at("private-token", "job-token") }.uniq
     assert_equal ["GET"], @gitlab.requests.map { |request| request[:method] }.uniq
+  end
+
+  def test_a_token_that_cannot_be_sent_is_an_error
+    out = assert_red "dev/app: not audited", env: { "ATOM_CI_AUDIT_TOKEN" => "audit\nsecret" }
+    refute_match(/^secret/, out)
   end
 
   # 401 expired; 403 a role below Maintainer; 404 a project the token may not even see.

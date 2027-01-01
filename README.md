@@ -407,8 +407,11 @@ their releases. No host app runs it: it is for one nightly scheduled job, in a p
 apps that have moved to the line's releases, and the token. Adding an app is adding its path to the list.
 
 ```yaml
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+
 protection-audit:
-  image: $ATOM_CI_JOB_IMAGE # ci/versions.yml
+  image: $ATOM_CI_JOB_IMAGE
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   variables:
@@ -421,16 +424,18 @@ protection-audit:
 | Reported | Remedy |
 | --- | --- |
 | the tags `*` or `*-rc.*` are not protected | protect them, "Allowed to create": Maintainers only |
-| a rule for tags, these or another, lets others than Maintainers create them (a deploy key included), or no one | set it to Maintainers only: of the rules that fit a tag, GitLab applies the most permissive |
+| one of these two is not for Maintainers only, or a rule for other tags lets others create them (a deploy key included) | set it to Maintainers only: of the rules that fit a tag, GitLab applies the most permissive |
 | `release/3` is not protected, or a rule that fits it, a wildcard included, lets someone push | "Allowed to push and merge": No one |
-| a stable tag has no Release, or one that a person made or that does not record its promotion | find out who made it, then delete it and promote the candidate again, or release from a candidate |
+| a stable tag has no Release | start `atom-ci-promote` again if it was interrupted; delete a tag made by hand |
+| a person made the Release of a stable tag | delete the tag (its Release goes with it), then promote its accepted candidate again or release a new version |
+| the Release of a stable tag does not record its promotion any more | keep the tag, and put the two lines back from the log of `atom-ci-promote` |
 
 Stable versions lower than that of the project's first candidate are ignored: they were released before the app
 moved. A project without any candidate has its settings checked and its stable tags not, and the log says so.
 
 `ATOM_CI_AUDIT_TOKEN` is an access token of its own, best a group's and never a person's, with the role
-Maintainer in every project of the list and the scope `read_api`, in a masked CI/CD variable of the project
-that runs the job. A job's own token cannot read these settings. The command only reads.
+Maintainer in every project of the list and the scope `read_api`, in a masked and protected CI/CD variable of the
+project that runs the job, whose schedule is then on a protected branch. A job's own token cannot read these settings. The command only reads.
 
 Any finding makes the job red, and so does a missing or refused token or a project that cannot be read; the
 other projects are still audited. Exit status: 0 nothing to report, 1 something to report or not audited,

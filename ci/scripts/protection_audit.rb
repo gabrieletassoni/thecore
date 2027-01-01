@@ -6,7 +6,7 @@
 #
 # What it reports of each project, with the setting and the remedy:
 #
-#   tags        `*` or `*-rc.*` is not protected, or a rule lets others than Maintainers create tags, or no one;
+#   tags        `*` or `*-rc.*` is not protected, or not for Maintainers only, or another rule lets others create tags;
 #   branch      release/3 is not protected, or a rule for it lets someone push directly;
 #   stable tag  X.Y.Z has no Release, or one that no promotion made (promote.rb). Versions lower than that of the
 #               project's first release candidate are ignored, and all of them while it has no candidate.
@@ -24,6 +24,8 @@ require_relative "rc_tag"
 
 class ProtectionAudit
   PROTECTED_TAGS = ["*", "*-rc.*"].freeze
+  NO_ONE = 0 # GitLab's access levels.
+  MAINTAINER = 40
 
   attr_reader :notes
 
@@ -47,7 +49,7 @@ class ProtectionAudit
       ["the tags `#{name}` are not protected.",
        "In Settings > Repository > Protected tags, protect `#{name}` with \"Allowed to create\": Maintainers only."]
     end
-    missing + rules.reject { |_name, levels| levels.any? && levels.all? { |level| maintainers?(level) } }.map do |name, levels|
+    missing + rules.reject { |name, levels| right?(name, levels) }.map do |name, levels|
       ["the tags `#{name}` can be created by #{who(levels)}, not by Maintainers only.",
        "In Settings > Repository > Protected tags, set \"Allowed to create\" of `#{name}` to Maintainers only."]
     end
@@ -62,7 +64,7 @@ class ProtectionAudit
     end
 
     rules.filter_map do |rule|
-      pushers = rule.fetch("push_access_levels").reject { |level| level.fetch("access_level").zero? }
+      pushers = rule.fetch("push_access_levels").reject { |level| no_one?(level) }
       next if pushers.empty?
 
       ["the branch #{RELEASE_BRANCH} accepts direct pushes from #{who(pushers)} (rule `#{rule['name']}`).",
@@ -88,28 +90,45 @@ class ProtectionAudit
   end
 
   def stable_tag(tag, release)
-    wrong = if release.nil? then "the stable tag #{tag} has no Release, the last thing a promotion makes."
-            elsif (person = person(release["author"])) then "the Release of the stable tag #{tag} was made by #{person}, not by a promotion."
-            elsif !promotion?(tag, release["description"]) then "the Release of the stable tag #{tag} does not record its promotion."
-            end
-    return unless wrong
-
-    [wrong, "Find out who made it. If its candidate was accepted, delete the tag #{tag} (in GitLab: Code > Tags; its Release goes with it) and start " \
-            "the job atom-ci-promote again in the candidate's pipeline. Otherwise delete the tag #{tag} and release from a candidate."]
+    promote = "start the job atom-ci-promote again in the pipeline of the accepted candidate"
+    if release.nil?
+      ["the stable tag #{tag} has no Release, the last thing a promotion makes.",
+       "If a promotion of #{tag} was interrupted, #{promote}: it finishes it. If someone made the tag by hand, delete it (in GitLab: Code > Tags)."]
+    elsif (person = person(release["author"]))
+      ["the Release of the stable tag #{tag} was made by #{person}, not by a promotion.",
+       "Delete the tag #{tag} (in GitLab: Code > Tags; its Release goes with it). If it had an accepted candidate and no higher version is " \
+       "stable, #{promote}. Otherwise: #{Promotion::NEXT_VERSION}"]
+    elsif !promotion?(tag, release["description"])
+      ["the Release of the stable tag #{tag} does not record its promotion: someone edited it.",
+       "Do not delete the tag, the release may be genuine. Find out who edited it, and put its two lines back, with the values in the log " \
+       "of its atom-ci-promote job: #{Promotion.record("#{tag}-rc.N", 'sha256:...').join(' and ')}."]
+    end
   end
 
   # The promotion token's user is a group's bot. A former token's was one too, and GitLab may have deleted it since.
   def person(author)
-    author["username"] unless author.nil? || author["username"].match?(/\A(?:group_\d+_bot|ghost\d*\z)/)
+    name = author && author["username"]
+    name unless name.nil? || name.match?(Promotion::GROUP_BOT) || name.match?(/\Aghost\d*\z/)
   end
 
   def promotion?(tag, description)
     Promotion.candidate(description).to_s[RC_TAG, 1] == tag && Promotion.digest(description)
   end
 
+  # Of the rules that fit a tag GitLab applies the most permissive, so a stricter one for other tags does no harm.
+  def right?(name, levels)
+    return levels.any? && levels.all? { |level| maintainers?(level) } if PROTECTED_TAGS.include?(name)
+
+    levels.all? { |level| no_one?(level) || maintainers?(level) }
+  end
+
+  # An answer without the number is not understood: an error, not "no one".
+  def number(level) = Integer(level.fetch("access_level"))
+  def no_one?(level) = number(level) == NO_ONE
+
   # A deploy key, and on paid GitLab a user or a group, has access_level 40 too, and its own id.
   def maintainers?(level)
-    level.fetch("access_level") == 40 && level.none? { |key, value| key != "id" && key.end_with?("_id") && value }
+    number(level) == MAINTAINER && level.none? { |key, value| key != "id" && key.end_with?("_id") && value }
   end
 
   def who(levels) = levels.empty? ? "No one" : levels.map { |level| level["access_level_description"] }.join(", ")
@@ -126,11 +145,11 @@ if $PROGRAM_NAME == __FILE__
   token = ENV.fetch("ATOM_CI_AUDIT_TOKEN", "").strip
   token_help = <<~TEXT
     The audit needs an access token with the role Maintainer in every project of the list and the scope read_api, best a
-    group's and never a person's, in the masked CI/CD variable ATOM_CI_AUDIT_TOKEN of the project that runs it. A protected
-    variable reaches only the pipelines of protected branches.
+    group's and never a person's, in the masked and protected CI/CD variable ATOM_CI_AUDIT_TOKEN of the project that
+    runs it. A protected variable reaches only the pipelines of protected branches.
   TEXT
   if token.empty?
-    warn "Nothing was audited: ATOM_CI_AUDIT_TOKEN is not set.", token_help
+    warn "Nothing was audited: ATOM_CI_AUDIT_TOKEN is not set.", token_help, "Guide: #{RELEASE_GUIDE}"
     exit 1
   end
 
@@ -146,7 +165,7 @@ if $PROGRAM_NAME == __FILE__
     audit.notes.each { |note| puts "#{project}: #{note}" }
     puts "#{project}: nothing to report" if clean
     clean
-  rescue *Promotion::NO_ANSWER, KeyError => e
+  rescue StandardError => e # Whatever is wrong with one project, the others are audited.
     denied ||= e.is_a?(GitlabApi::Denied)
     puts "#{project}: not audited, or only in part: #{e.message.gsub(token, '[token]')}"
     false
