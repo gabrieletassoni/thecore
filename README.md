@@ -13,6 +13,7 @@ the line's files; documentation, ADRs and samples live on `master`.
 | `ci/bin/promote`, `ci/scripts/promote.rb` | The promotion of a tested candidate to stable (thecore#71, ADR 0021), started by hand: the same image as `X.Y.Z`, its evidence, then the stable tag and its GitLab Release |
 | `ci/bin/production-deploy`, `ci/scripts/{promoted_check,promotion}.rb`, `ci/lib/deploy-targets.sh` | The production deploy of a promoted stable tag (thecore#72), started by hand: checks the tag's creator and the image's digest, then installs the image already published |
 | `ci/bin/conformance`, `ci/scripts/{conformance,pipeline_config,release_commands,shell_script}.rb`, `ci/conformance.yml` | Conformance check of host apps (thecore#73): they release only through `ci/gitlab/host-release.yml`; the file holds the line's setting |
+| `ci/bin/protection-audit`, `ci/scripts/protection_audit.rb` | Nightly audit of host apps (GitLab only, thecore#74): the protections of their tags and of `release/3`, and stable tags that no promotion made, see "Protection audit" |
 | `ci/versions.yml` | Postgres image, Ruby, Bundler of the SBOM job, GitLab job image, rubocop / rubocop-rails, brakeman / bundler-audit, Trivy (version + image by digest, for the image build and the installer CI; thecore#37), json_schemer (installer CI schema validation), in GitLab `variables:` syntax |
 | `ci/rubocop.yml` | Shared rubocop base (host cops), inherited by raw URL |
 | `ci/bin/lint`, `ci/bin/test` | The job logic, run as is on both platforms |
@@ -398,6 +399,47 @@ its options or addresses.
 It reads text and runs nothing, so it keeps the mechanisms from drifting apart, but does not stop someone who
 hides a release, or who replaces the check's own script. An include from another project or server is named
 in the log as not checked. Exit status: 0 conforms or report only, 1 it does not, 2 the configuration can't be read.
+
+### Protection audit
+
+`ci/bin/protection-audit PROJECT...` (thecore#74) reports the host apps whose GitLab settings no longer protect
+their releases. No host app runs it: it is for one nightly scheduled job, in a project that holds the list of the
+apps that have moved to the line's releases, and the token. Adding an app is adding its path to the list.
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml
+
+protection-audit:
+  image: $ATOM_CI_JOB_IMAGE
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  variables:
+    AUDITED_PROJECTS: group/first-app group/second-app
+  script:
+    - git clone --quiet --depth 1 --branch atom-ci/v3 https://github.com/gabrieletassoni/thecore.git .atom-ci
+    - .atom-ci/ci/bin/protection-audit $AUDITED_PROJECTS
+```
+
+| Reported | Remedy |
+| --- | --- |
+| the tags `*` or `*-rc.*` are not protected | protect them, "Allowed to create": Maintainers only |
+| one of these two is not for Maintainers only, or a rule for other tags lets others create them (a deploy key included) | set it to Maintainers only: of the rules that fit a tag, GitLab applies the most permissive |
+| `release/3` is not protected, or a rule that fits it, a wildcard included, lets someone push | "Allowed to push and merge": No one |
+| a stable tag has no Release | start `atom-ci-promote` again if it was interrupted; delete a tag made by hand |
+| a person made the Release of a stable tag | delete the tag (its Release goes with it), then promote its accepted candidate again or release a new version |
+| the Release of a stable tag does not record its promotion any more | keep the tag, and put the two lines back from the log of `atom-ci-promote` |
+
+Stable versions lower than that of the project's first candidate are ignored: they were released before the app
+moved. A project without any candidate has its settings checked and its stable tags not, and the log says so.
+
+`ATOM_CI_AUDIT_TOKEN` is an access token of its own, best a group's and never a person's, with the role
+Maintainer in every project of the list and the scope `read_api`, in a masked and protected CI/CD variable of the
+project that runs the job, whose schedule is then on a protected branch. A job's own token cannot read these settings. The command only reads.
+
+Any finding makes the job red, and so does a missing or refused token or a project that cannot be read; the
+other projects are still audited. Exit status: 0 nothing to report, 1 something to report or not audited,
+2 no project given.
 
 ## Gem SBOM
 

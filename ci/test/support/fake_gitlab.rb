@@ -5,10 +5,10 @@ require "uri"
 require_relative "fake_http_server"
 
 # The part of GitLab's REST API the line's commands use, for any project id: generic packages,
-# Releases, tags, the branches a commit is on, a pipeline with its jobs and the token's user. A test sets the state up in the
-# accessors and reads it back from them.
+# Releases, tags, the branches a commit is on, a pipeline with its jobs, the protected tags and branches and the token's
+# user. A test sets the state up in the accessors and reads it back from them.
 class FakeGitlab < FakeHttpServer
-  attr_reader :packages, :releases, :branches, :tags, :jobs, :trigger_jobs, :pipelines
+  attr_reader :packages, :releases, :branches, :tags, :jobs, :trigger_jobs, :pipelines, :protected_tags, :protected_branches, :projects
   # refuse_duplicates: the project's "Duplicate packages" setting is off; refuse: an HTTP status
   # every request gets instead of an answer (401 for a token GitLab does not accept),
   # with refusal_body when set; refuse_when: only the requests for which it returns true, given the
@@ -25,15 +25,30 @@ class FakeGitlab < FakeHttpServer
     @jobs = {} # pipeline id => its jobs, { "name", "status", "allow_failure" }
     @trigger_jobs = {} # the same for its trigger jobs, which GitLab lists apart
     @pipelines = {} # pipeline id => { "source", "user" => { "id", "username" }, ... }
+    @protected_tags = {} # name or wildcard => its create_access_levels, see .role and .deploy_key
+    @protected_branches = {} # the same with its push_access_levels
+    @projects = {} # path => a FakeGitlab with that project's own state; empty: every project is this one
     @user = { "id" => 900, "username" => "group_5_bot_ab12", "bot" => true }
     super
   end
 
   def url = "#{origin}/api/v4"
 
+  # An access level as GitLab 19.7 gives it: 0 no one, 30 Developers + Maintainers, 40 Maintainers.
+  def self.role(level)
+    names = { 0 => "No one", 30 => "Developers + Maintainers", 40 => "Maintainers" }
+    { "id" => 1, "access_level" => level, "access_level_description" => names.fetch(level), "deploy_key_id" => nil }
+  end
+
+  def self.deploy_key(title) = { "id" => 1, "access_level" => 40, "access_level_description" => title, "deploy_key_id" => 3 }
+
   private
 
   def route(method, path, query, headers, body)
+    if projects.any?
+      project = projects[URI.decode_www_form_component(path[%r{/projects/([^/]+)}, 1].to_s)]
+      return project ? project.send(:route, method, path, query, headers, body) : [404, '{"message":"404 Project Not Found"}']
+    end
     if lose_answer&.call(method, path)
       self.lose_answer = nil
       route(method, path, query, headers, body)
@@ -84,6 +99,12 @@ class FakeGitlab < FakeHttpServer
       return [404, '{"message":"404 Tag Not Found"}'] unless @tags.key?(name)
 
       [200, JSON.generate("name" => name, "target" => @tags[name], "commit" => { "id" => @tags[name] })]
+    in ["GET", %r{/protected_tags$}]
+      paginated(@protected_tags.map { |name, levels| { "name" => name, "create_access_levels" => levels } }, query)
+    in ["GET", %r{/protected_branches$}]
+      paginated(@protected_branches.map { |name, levels| { "name" => name, "push_access_levels" => levels } }, query)
+    in ["GET", %r{/releases$}]
+      paginated(@releases.values, query)
     in ["GET", %r{/repository/commits/([^/]+)/refs$}]
       commit_refs(Regexp.last_match(1), URI.decode_www_form(query).to_h)
     else

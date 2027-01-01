@@ -6,8 +6,8 @@ require_relative "gitlab_api"
 require_relative "rc_tag"
 require_relative "registry_api"
 
-# What the two commands about a promotion share, promote.rb that makes it and promoted_check.rb that
-# looks for it before a production deploy: the lines of the stable Release that record it, and how a
+# What the commands about a promotion share, promote.rb that makes it, promoted_check.rb that looks for
+# it before a production deploy and protection_audit.rb that looks for it every night: the lines of the stable Release that record it, and how a
 # command that uses the group's promotion token runs and says why it stopped.
 module Promotion
   # Stopped for a reason that starting again does not change. Each reason is [what is wrong, how to fix it].
@@ -15,6 +15,7 @@ module Promotion
     def initialize(*reasons) = super(reasons.map { |wrong, remedy| "- #{wrong}\n  #{remedy}" }.join("\n\n"))
   end
 
+  GROUP_BOT = /\Agroup_\d+_bot/ # The username of a group access token's user.
   NEXT_VERSION = "Merge a new version into #{RELEASE_BRANCH}, and tag, test and promote a candidate of that one."
   NO_ANSWER = [GitlabApi::Failure, GitlabApi::Retryable, RegistryApi::Failure, SystemCallError, IOError, Timeout::Error, SocketError,
                OpenSSL::SSL::SSLError, JSON::ParserError].freeze

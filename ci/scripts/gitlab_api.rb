@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# GitLab's REST API as the line's release commands call it, for the project of the job.
+# GitLab's REST API as the line's release commands call it, for the project CI_PROJECT_ID: the job's
+# own, unless the command gives another.
 # Environment: CI_API_V4_URL, CI_PROJECT_ID and CI_JOB_TOKEN; ATOM_CI_GITLAB_TOKEN, when set, is sent
 # as PRIVATE-TOKEN instead of the job token. Tokens are never printed. A server error or a broken
 # connection is tried 3 times, ATOM_CI_RETRY_SLEEP seconds apart (default 5).
@@ -48,7 +49,10 @@ class GitlabApi
     until page.to_s.empty?
       response = request(Net::HTTP::Get, "#{project_url}#{path}#{path.include?('?') ? '&' : '?'}per_page=100&page=#{page}")
       check(response, "GET #{path}")
-      items += JSON.parse(response.body)
+      found = JSON.parse(response.body)
+      raise Failure, "GET #{path} failed: the answer is not a list" unless found.is_a?(Array) && found.all?(Hash)
+
+      items += found
       page = response["X-Next-Page"]
     end
     items
