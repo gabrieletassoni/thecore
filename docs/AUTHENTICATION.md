@@ -201,11 +201,11 @@ ENTRA_CLIENT_SECRET=your-client-secret
 ENTRA_TENANT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
-With any of them missing, Entra ID is off.
+With any of them missing, Entra ID is off. It is off too when `ENTRA_TENANT_ID` is a shared tenant (`common`, `organizations`, `consumers` or the id of `consumers`): there is no "Sign in with Microsoft" button and no API sign-in, and a warning in the log at boot says why (thecore_auth_commons 3.22.0). **Before updating to 3.22.0, check that `ENTRA_TENANT_ID` is your own directory's id.**
 
 In the [Azure portal](https://portal.azure.com) → **Microsoft Entra ID** → **App registrations** → **New registration**:
 
-1. **Supported account types**: this organizational directory only (single tenant), and put that **Directory (tenant) ID** in `ENTRA_TENANT_ID`. Don't use `common` or `organizations`: users are matched by email (see below).
+1. **Supported account types**: this organizational directory only (single tenant), and put that **Directory (tenant) ID** in `ENTRA_TENANT_ID`. A shared tenant turns Entra ID off.
 2. **Redirect URI** (Web):
    ```
    https://yourapp.example.com/users/auth/microsoft/callback
@@ -238,7 +238,7 @@ id like the web sign-in, and answers the same body as the login.
 
 An app on another origin can let people who have no `users` row (e.g. employees) sign in with their Google or Entra ID account and get a subject session of model_driven_api (≥ 3.29.0, its [ADR 0008](https://github.com/gabrieletassoni/model_driven_api/blob/release/3/docs/adr/0008-oauth-sign-in-for-non-user-subjects.md)). To turn it on:
 
-1. set the variables of [Google](#3-google) or [Entra ID](#4-microsoft-entra-id) (they turn on the Users' sign-in too). Entra ID needs a single tenant: with `common`, `organizations` or `consumers` this sign-in stays off;
+1. set the variables of [Google](#3-google) or [Entra ID](#4-microsoft-entra-id) (they turn on the Users' sign-in too). Entra ID needs a single tenant: with a shared one (`common`, `organizations`, `consumers`) this sign-in stays off;
 2. set `SUBJECT_OAUTH_RETURN_URL`, the one address of the app the browser goes back to (`https://app.example.com/#/` for an app with hash routing);
 3. register one more **Redirect URI** (Web) at the provider: `https://yourapp.example.com/auth/subject/microsoft/callback` (or `google`);
 4. in the host app, say who may enter and exchange the login code in a subject login action:
@@ -369,7 +369,7 @@ Set them in the installation's environment (the app container's env file), then 
 |---|---|---|---|
 | `ENTRA_CLIENT_ID` | unset | all three: turn Entra ID on | thecore_auth_commons |
 | `ENTRA_CLIENT_SECRET` | unset | | thecore_auth_commons |
-| `ENTRA_TENANT_ID` | unset | your directory (tenant) id: single tenant, never `common` or `organizations` | thecore_auth_commons |
+| `ENTRA_TENANT_ID` | unset | your directory (tenant) id, a single tenant: a shared one (`common`, `organizations`, `consumers`) turns Entra ID off, with a warning at boot (3.22.0) | thecore_auth_commons |
 
 ### Who OAuth creates
 
